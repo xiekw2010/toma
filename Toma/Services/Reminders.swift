@@ -57,7 +57,9 @@ final class Reminders {
 
     private let center: any ReminderCenter
     private var pending: Update?
-    private var scheduled: Alarm?
+    // Includes an add in flight, so a refresh for the same alarm won't cancel it.
+    private var submitted: Alarm?
+    private var clearPreviousLaunch = true
     private var processing = false
 
     convenience init() {
@@ -79,7 +81,7 @@ final class Reminders {
         if enabled, let deadline, deadline > .now {
             alarm = Alarm(deadline: deadline, resting: resting)
         }
-        if alarm == nil || alarm != scheduled {
+        if clearPreviousLaunch || (submitted != nil && submitted != alarm) {
             // Stop outdated alerts immediately, even while a permission sheet is open.
             cancel()
         }
@@ -90,8 +92,9 @@ final class Reminders {
     }
 
     private func cancel() {
+        clearPreviousLaunch = false
+        submitted = nil
         center.cancel()
-        scheduled = nil
     }
 
     // UNUserNotificationCenter.add may complete even if its Task is cancelled.
@@ -117,19 +120,22 @@ final class Reminders {
                     guard pending == nil else { continue }
                 }
                 guard allowed else {
-                    cancel()
+                    if submitted != nil { cancel() }
                     update.report(status == .notDetermined && !update.requestPermission
                         ? "尚未授权，当前仅在应用内提醒。"
                         : "请在系统设置的「通知」中允许 Toma 发送提醒。")
                     continue
                 }
-                if let alarm = update.alarm, alarm != scheduled, alarm.deadline > .now {
+                if let alarm = update.alarm, alarm != submitted, alarm.deadline > .now {
+                    submitted = alarm
                     try await center.schedule(deadline: alarm.deadline, resting: alarm.resting)
-                    if let pending, pending.alarm != alarm {
+                    // A → B → A still invalidates the original add. Its completion
+                    // cannot tell us whether the cancellation happened before or
+                    // after acceptance, so clear it and process the latest update.
+                    if submitted != alarm {
                         cancel()
                         continue
                     }
-                    scheduled = alarm
                 }
                 if pending == nil { update.report(nil) }
             } catch {

@@ -263,7 +263,13 @@ private struct SessionActions: View {
 struct Focus: View {
     @Binding var model: Model
     @State private var editingDuration = false
-    @State private var discardPrompt = false
+    @State private var discardCandidate: Session?
+    private var discardPrompt: Binding<Bool> {
+        Binding(
+            get: { discardCandidate != nil },
+            set: { if !$0 { discardCandidate = nil } }
+        )
+    }
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     private var live: Session { model.live }
@@ -408,7 +414,7 @@ struct Focus: View {
                         Button("减少 5 分钟", systemImage: "minus") { model.adjust(-5) }.disabled(live.target <= 5)
                         Button("增加 5 分钟", systemImage: "plus") { model.adjust(5) }.disabled(live.target > 175)
                         Divider()
-                        Button("放弃本轮", systemImage: "trash", role: .destructive) { discardPrompt = true }
+                        Button("放弃本轮", systemImage: "trash", role: .destructive) { discardCandidate = live }
                     } label: {
                         Label("本轮操作", systemImage: "ellipsis")
                     }
@@ -425,14 +431,16 @@ struct Focus: View {
         .onChange(of: live.id) {
             // A Session may have started on another device while a sheet was open.
             editingDuration = false
-            discardPrompt = false
         }
-        .onChange(of: live.round) { discardPrompt = false }
+        .onChange(of: live) { discardCandidate = nil }
         .sheet(isPresented: $editingDuration) { DurationPicker(model: $model) }
-        .confirmationDialog("放弃第 \(live.round) 轮？", isPresented: $discardPrompt, titleVisibility: .visible) {
-            Button("放弃本轮", role: .destructive) { model.live.discard() }
-            Button("取消", role: .cancel) {}
-        } message: {
+        .confirmationDialog(
+            "放弃第 \(live.round) 轮？", isPresented: discardPrompt,
+            titleVisibility: .visible, presenting: discardCandidate
+        ) { expected in
+            Button("放弃本轮", role: .destructive) { model.discardRound(ifUnchanged: expected) }
+            Button("取消", role: .cancel) { discardCandidate = nil }
+        } message: { _ in
             Text("本轮时间将清零，当前 Session 和之前的番茄都会保留。")
         }
     }

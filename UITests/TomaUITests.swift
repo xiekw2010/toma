@@ -43,6 +43,31 @@ final class TomaUITests: XCTestCase {
     }
 
     @MainActor
+    func testDeadlinesShowReminderAndWaitForUser() {
+        let app = XCUIApplication()
+        for mode in ["focus", "rest"] {
+            let rest = mode == "rest"
+            app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaDeadlineFixture", mode]
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Deadline"].waitForExistence(timeout: 12))
+            let banner = rest ? "休息时间已到，准备好后点「继续 Session」" : "已达目标，专注仍在计时"
+            XCTAssertTrue(app.staticTexts[banner].waitForExistence(timeout: 14))
+            XCTAssertTrue(app.staticTexts[banner].waitForNonExistence(timeout: 6))
+            XCTAssertTrue(app.staticTexts[rest ? "短休息" : "已达目标 · 继续专注"].exists)
+            XCTAssertTrue(app.staticTexts["Deadline"].exists)
+            if rest {
+                XCTAssertFalse(app.buttons["pauseResume"].exists)
+                press(app.buttons["continueSession"])
+            }
+            XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Deadline"].exists)
+            press(app.buttons["finishSession"])
+            XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testTwoRoundsSaveOneSessionInTimeline() async throws {
         let name = "Review"
         let app = startSession(named: name)

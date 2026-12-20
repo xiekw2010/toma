@@ -50,6 +50,11 @@ struct Tray: View {
         NSApp.activate()
     }
     var body: some View {
+        if let warning = model.storageWarning {
+            Label(warning, systemImage: "exclamationmark.triangle.fill")
+                .accessibilityIdentifier("trayStorageWarning")
+            Divider()
+        }
         Text("今日专注  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
         Divider()
         Button("打开 Toma", systemImage: "macwindow") { open(.focus) }
@@ -81,8 +86,9 @@ struct Tray: View {
                 model.startSession()
             }
         }.disabled(!live.idle || model.entries.isEmpty)
+        let attempt = live
         Menu("放弃本轮", systemImage: "trash") {
-            Button("放弃本轮并保留 Session", role: .destructive) { model.live.discard() }
+            Button("放弃本轮并保留 Session", role: .destructive) { model.discardRound(ifUnchanged: attempt) }
         }.disabled(!live.inRound)
         Divider()
         Button("查看统计", systemImage: "chart.bar.fill") { open(.stats) }.keyboardShortcut(

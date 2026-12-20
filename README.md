@@ -20,15 +20,16 @@ Mac 菜单栏可以查看进度、暂停或继续、增减本轮 5 分钟、休�
 
 ## 本地记录与同步
 
-- 所有窗口和菜单栏共用一个 Store。每次状态变化时，把计时锚点、片段、记录和偏好原子写入应用沙盒的 Application Support/Toma/sessions.plist。计时不依赖后台每秒执行。
+- 所有窗口和菜单栏共用一个 Store。iPad 各窗口独立保留导航位置和未提交的名称，开始计时后各窗口都能控制同一个 Session。每次状态变化时，把计时锚点、片段、记录和偏好原子写入应用沙盒的 Application Support/Toma/sessions.plist。计时不依赖后台每秒执行。
 - 在设置中管理本机的 iCloud 开关。开启时使用系统 iCloud 账户的 CloudKit 私有数据库，首次同步绑定当前账户。更换账户后暂停上传，避免向另一个账户写入原记录。界面状态和未提交的名称留在本机。
 - 进入前台、状态改变时同步。前台计时时每 10 秒检查一次，空闲时每 30 秒一次。Mac 菜单栏运行期间也会检查。休眠、离线或服务受限会延迟接力，重新打开时核对状态。
 - 同一时刻界面只保留一个 Session。多台离线设备同时开始时，合并后取最新启动的一个。已结束记录按 UUID 去重，已结束的 Session 不会被迟到的暂停操作重新打开。真正离线时无法强制其他设备立刻停止。
-- 云端采用单条 `TomaArchive` 私有记录，使用版本检查避免并发覆盖，较大数据使用 CKAsset。系统暂时拒绝请求时保留本机数据并退避重试。到点提醒由当前设备的系统通知负责，权限由各设备单独管理。
+- 云端采用单条 `TomaArchive` 私有记录，使用版本检查避免并发覆盖，较大数据使用 CKAsset。系统暂时拒绝请求时保留本机数据并退避重试。
+- 前台到点显示应用内提醒。后台由各设备按最近同步的状态安排本机通知，权限单独管理。手机或平板挂起时，其他设备暂停或结束计时，已安排的本机通知可能在下次同步前仍然触发。
 
 ## 自测
 
-在 Xcode 使用 Product → Test。默认测试使用隔离文件和模拟服务，不写个人 iCloud 记录，也不请求通知权限。
+在 Xcode 使用 Product → Test。默认测试使用隔离文件和模拟服务，不写个人 iCloud 记录，也不请求通知权限。界面测试会在临近到点的专注和休息状态中启动，等待真实时间跨过目标，检查应用内提示和手动继续操作。
 
 ```sh
 xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=macOS' test
@@ -36,7 +37,7 @@ xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=iOS Simul
 xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' test
 ```
 
-真实 CloudKit 集成测试需要开发签名和已登录的 iCloud 账号。它用随机命名的独立测试记录验证开始、读取、结束和再次读取，随后清理该条测试记录。不会访问个人计时记录。
+真实 CloudKit 集成测试需要开发签名和已登录的 iCloud 账号。一项测试只检查默认私有区域的元数据，另一项用随机命名的独立测试记录验证开始、读取、结束和再次读取，随后清理该条测试记录。不会访问个人计时记录。
 
 ```sh
 xcodebuild -project Toma.xcodeproj -scheme Toma -configuration Debug \

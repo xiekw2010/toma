@@ -80,6 +80,37 @@ private struct ReturnToTimer: View {
 
 struct Home: View {
     @Binding var model: Model
+    #if os(iOS)
+    // Keep these above the adaptive navigation tree. Resizing or rotating an
+    // iPad changes the navigation layout without replacing the window's state.
+    @State private var controls = WindowControls()
+
+    private var windowModel: Binding<Model> {
+        Binding(
+            get: { controls.project(model) },
+            set: { edit, transaction in
+                var local = controls
+                let shared = local.accept(edit, over: model)
+                if local != controls { $controls.transaction(transaction).wrappedValue = local }
+                if let shared { $model.transaction(transaction).wrappedValue = shared }
+            }
+        )
+    }
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        HomeContent(model: windowModel)
+            .onChange(of: model.live.id) { controls.draft = "" }
+        #else
+        // The Mac's single window and its menu share navigation commands.
+        HomeContent(model: $model)
+        #endif
+    }
+}
+
+private struct HomeContent: View {
+    @Binding var model: Model
     @State private var notice: String?
     @State private var bannerID = UUID()
     #if os(iOS)

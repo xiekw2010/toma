@@ -9,6 +9,66 @@ final class ModelTests: XCTestCase {
         zero.addingTimeInterval(seconds)
     }
 
+    func testWindowNavigationAndDraftStayLocalWhileSessionAndSettingsAreShared() throws {
+        var shared = Model()
+        var first = WindowControls()
+        var second = WindowControls()
+        var edit = first.project(shared)
+        edit.draft = "写文档"
+        XCTAssertNil(first.accept(edit, over: shared))
+        edit = second.project(shared)
+        XCTAssertEqual(edit.draft, "")
+        edit.tab = .settings
+        edit.showCloud = true
+        XCTAssertNil(second.accept(edit, over: shared))
+        XCTAssertEqual(first.project(shared).tab, .focus)
+        XCTAssertFalse(first.project(shared).showCloud)
+        XCTAssertEqual(first.project(shared).draft, "写文档")
+        XCTAssertEqual(shared, Model())
+
+        edit = second.project(shared)
+        edit.cloud = false
+        shared = try XCTUnwrap(second.accept(edit, over: shared))
+        XCTAssertFalse(first.project(shared).cloud)
+        XCTAssertTrue(second.project(shared).showCloud)
+        XCTAssertFalse(shared.showCloud)
+
+        edit = first.project(shared)
+        edit.startSession(at: zero)
+        shared = try XCTUnwrap(first.accept(edit, over: shared))
+        XCTAssertEqual(first.draft, "")
+        XCTAssertEqual(second.project(shared).tab, .settings)
+        XCTAssertEqual(second.project(shared).live.name, "写文档")
+        edit = second.project(shared)
+        edit.tab = .focus
+        edit.live.pauseOrResume(at: at(30))
+        shared = try XCTUnwrap(second.accept(edit, over: shared))
+        XCTAssertEqual(first.project(shared).live.phase, .paused)
+        edit = first.project(shared)
+        edit.endSession(at: at(90))
+        shared = try XCTUnwrap(first.accept(edit, over: shared))
+        XCTAssertTrue(second.project(shared).live.idle)
+        XCTAssertEqual(second.project(shared).entries.map(\.seconds), [30])
+        XCTAssertEqual(shared.draft, "")
+    }
+
+    func testStaleDiscardConfirmationCannotThrowAwayARetriedRound() {
+        var model = Model()
+        model.draft = "演讲"
+        model.startSession(at: zero)
+        let original = model.live
+        model.discardRound(ifUnchanged: original, at: at(60))
+        XCTAssertEqual(model.live.phase, .retry)
+        model.continueSession(at: at(90))
+        let retried = model.live
+        XCTAssertEqual(original.id, retried.id)
+        XCTAssertEqual(original.round, retried.round)
+        model.discardRound(ifUnchanged: original, at: at(120))
+        XCTAssertEqual(model.live, retried)
+        model.endSession(at: at(130))
+        XCTAssertEqual(model.saved?.seconds, 40)
+    }
+
     func testNameIsRequiredAndOnlyOneSessionCanStart() {
         var model = Model()
         XCTAssertEqual(model.currentGoal, 25)

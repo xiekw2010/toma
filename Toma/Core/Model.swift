@@ -42,8 +42,36 @@ enum SyncState: Equatable {
     }
 }
 
+/// A scene owns only its navigation and unsubmitted text. A new projection
+/// always uses the latest Session, history and device settings from the store.
+struct WindowControls: Equatable {
+    var tab = Page.focus
+    var draft = ""
+    var showCloud = false
+
+    func project(_ shared: Model) -> Model {
+        var local = shared
+        local.tab = tab
+        local.draft = shared.live.idle ? draft : ""
+        local.showCloud = showCloud
+        return local
+    }
+
+    /// A navigation change or keystroke must never write to another window.
+    mutating func accept(_ local: Model, over shared: Model) -> Model? {
+        tab = local.tab
+        draft = local.live.idle ? local.draft : ""
+        showCloud = local.showCloud
+        var updated = local
+        updated.tab = shared.tab
+        updated.draft = shared.draft
+        updated.showCloud = shared.showCloud
+        return updated == shared ? nil : updated
+    }
+}
+
 /// Transient controls (draft, selected page, notification status) stay on the device.
-struct Model {
+struct Model: Equatable {
     var tab = Page.focus
     var draft = ""
     var minutes = 25
@@ -81,6 +109,12 @@ struct Model {
     mutating func continueSession(at date: Date = .now) {
         if live.resting { live.target = minutes }
         live.start(at: date)
+    }
+    mutating func discardRound(ifUnchanged expected: Session, at date: Date = .now) {
+        // A retry keeps both the Session ID and the round number. Compare the
+        // captured attempt so an old confirmation cannot discard the retry.
+        guard live == expected, live.inRound else { return }
+        live.discard(at: date)
     }
     mutating func adjust(_ change: Int) {
         guard live.idle || live.inRound else { return }

@@ -11,6 +11,8 @@ private final class TestReminderCenter: ReminderCenter {
     var resting = false
     var failToAdd = false
     var beforeAdd: (() -> Void)?
+    var afterAdd: (() -> Void)?
+    var cancellations = 0
 
     func authorizationStatus() async -> UNAuthorizationStatus { status }
 
@@ -26,9 +28,13 @@ private final class TestReminderCenter: ReminderCenter {
         added.append(deadline)
         self.deadline = deadline
         self.resting = resting
+        afterAdd?()
     }
 
-    func cancel() { deadline = nil }
+    func cancel() {
+        cancellations += 1
+        deadline = nil
+    }
 }
 
 final class RemindersTests: XCTestCase {
@@ -105,6 +111,80 @@ final class RemindersTests: XCTestCase {
         XCTAssertNil(center.deadline)
         _ = await apply(service, .distantPast)
         XCTAssertEqual(center.added, [work, adjusted, rest])
+    }
+
+    @MainActor
+    func testIdenticalRefreshDuringAddKeepsTheAcceptedAlarm() async {
+        let center = TestReminderCenter()
+        let service = Reminders(center: center)
+        let deadline = Date.now.addingTimeInterval(60)
+        let finished = expectation(description: "Refresh reported")
+        var cancellationsBeforeRefresh = 0
+        center.afterAdd = {
+            center.afterAdd = nil
+            cancellationsBeforeRefresh = center.cancellations
+            service.reconcile(deadline: deadline, resting: false, enabled: true, requestPermission: false) { note in
+                XCTAssertNil(note)
+                finished.fulfill()
+            }
+        }
+        service.reconcile(deadline: deadline, resting: false, enabled: true, requestPermission: false) { _ in
+            XCTFail("Superseded update")
+        }
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(center.cancellations, cancellationsBeforeRefresh)
+        XCTAssertEqual(center.added, [deadline])
+        XCTAssertEqual(center.deadline, deadline)
+    }
+
+    @MainActor
+    func testReturningToCancelledAlarmDuringAddReinstallsIt() async {
+        let center = TestReminderCenter()
+        let service = Reminders(center: center)
+        let first = Date.now.addingTimeInterval(1500)
+        let other = Date.now.addingTimeInterval(300)
+        let finished = expectation(description: "Restored alarm reported")
+        center.afterAdd = {
+            center.afterAdd = nil
+            service.reconcile(deadline: other, resting: true, enabled: true, requestPermission: false) { _ in
+                XCTFail("Intermediate update")
+            }
+            XCTAssertNil(center.deadline)
+            service.reconcile(deadline: first, resting: false, enabled: true, requestPermission: false) { note in
+                XCTAssertNil(note)
+                finished.fulfill()
+            }
+        }
+        service.reconcile(deadline: first, resting: false, enabled: true, requestPermission: false) { _ in
+            XCTFail("Superseded update")
+        }
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(center.added, [first, first])
+        XCTAssertEqual(center.deadline, first)
+        XCTAssertFalse(center.resting)
+    }
+
+    @MainActor
+    func testLocalStoreRestoresBreakReminderAfterRelaunch() async throws {
+        let disk = DiskStore(url: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".plist"))
+        let original = Store(disk: disk)
+        var model = original.model
+        model.draft = "Reading"
+        model.startSession(at: .now.addingTimeInterval(-1500))
+        model.live.takeBreak()
+        original.replace(model)
+        let expected = try XCTUnwrap(model.live.deadline)
+
+        let center = TestReminderCenter()
+        let restored = Store(disk: disk, reminders: Reminders(center: center))
+        let installed = expectation(description: "Original break deadline restored without CloudKit")
+        center.afterAdd = { installed.fulfill() }
+        restored.setForeground(true)
+        await fulfillment(of: [installed], timeout: 2)
+        XCTAssertEqual(restored.model.live.id, model.live.id)
+        XCTAssertEqual(center.added, [expected])
+        XCTAssertTrue(center.resting)
+        XCTAssertEqual(center.promptCount, 0)
     }
 
     @MainActor

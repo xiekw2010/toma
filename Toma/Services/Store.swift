@@ -30,6 +30,18 @@ final class Store: ObservableObject {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-TomaUITest"), i + 1 < args.count, let run = UUID(uuidString: args[i + 1]) {
             self.init(disk: DiskStore(url: URL.temporaryDirectory.appendingPathComponent("test-\(run).plist")))
+            // Begin an isolated UI test close to a real deadline. Neither the
+            // wall clock nor the production interval or reminder code changes.
+            if model.live.idle, let fixture = args.firstIndex(of: "-TomaDeadlineFixture"),
+               fixture + 1 < args.count, ["focus", "rest"].contains(args[fixture + 1]) {
+                var seeded = model
+                seeded.draft = "Deadline"
+                let resting = args[fixture + 1] == "rest"
+                let boundary = Date.now.addingTimeInterval(9 - (resting ? 300 : 0))
+                seeded.startSession(at: boundary.addingTimeInterval(-1500))
+                if resting { seeded.live.takeBreak(at: boundary) }
+                replace(seeded)
+            }
             return
         }
         if NSClassFromString("XCTestCase") != nil || NSClassFromString("XCTest.XCTestCase") != nil {
@@ -100,8 +112,9 @@ final class Store: ObservableObject {
     func setForeground(_ active: Bool) {
         refresh?.cancel()
         if model.storageWarning != nil && readable { persist() }
-        guard active, service != nil else { return }
+        guard active else { return }
         updateAlarm(ask: false)
+        guard service != nil else { return }
         requestSync()
         refresh = Task { [weak self] in
             while !Task.isCancelled {
@@ -161,6 +174,14 @@ final class Store: ObservableObject {
             let sent = file.archive
             let response = try await service.reconcile(sent, owner: owner)
             guard ticket == generation, !Task.isCancelled else { return }
+            // The system account may change while CloudKit is reading, before
+            // the account-change notification reaches this window. Never merge
+            // an incoming archive into the previous account's file in that case.
+            if response != sent {
+                let currentOwner = try await service.account()
+                guard ticket == generation, !Task.isCancelled else { return }
+                guard currentOwner == owner else { throw StoreError.accountChanged }
+            }
             failureCount = 0
             let merged = file.archive.merged(with: response)
             if file.archive != merged {
