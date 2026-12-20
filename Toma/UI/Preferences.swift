@@ -1,0 +1,90 @@
+import SwiftUI
+
+private struct CloudSettings: View {
+    @Binding var model: Model
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $model.cloud) {
+                    Label("同步到 iCloud", systemImage: "icloud.fill")
+                }
+            } footer: {
+                Text("使用个人 iCloud，在 Mac、iPhone 和 iPad 上接续同一个 Session。")
+            }
+            Section {
+                Label(model.syncTitle, systemImage: model.syncIcon)
+            } header: {
+                Text("当前状态")
+            } footer: {
+                Text(model.syncDetail)
+            }
+            Section("同步内容") {
+                Label("当前 Session", systemImage: "timer")
+                Label("专注记录", systemImage: "calendar")
+                Label("计时设置", systemImage: "slider.horizontal.3")
+            }
+        }
+        .formStyle(.grouped).navigationTitle("iCloud 同步")
+    }
+}
+
+struct Preferences: View {
+    @Binding var model: Model
+    var body: some View {
+        Form {
+            Section {
+                Button {
+                    model.showCloud = true
+                } label: {
+                    LabeledContent {
+                        HStack {
+                            Text(model.syncTitle).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").imageScale(.small)
+                        }
+                    } label: {
+                        Label("iCloud 同步", systemImage: model.syncIcon)
+                    }
+                    .contentShape(.rect)
+                }.buttonStyle(.plain)
+            }
+            Section {
+                Stepper(
+                    value: Binding(
+                        get: { model.minutes },
+                        set: { value in
+                            if model.live.idle {
+                                model.adjust(value - model.minutes)
+                            } else {
+                                model.minutes = value
+                            }
+                        }), in: 1...180
+                ) {
+                    LabeledContent("专注时长", value: "\(model.minutes) 分钟")
+                }
+                .accessibilityIdentifier("minutesPreference")
+                LabeledContent("短休息", value: "5 分钟")
+                LabeledContent("长休息", value: "15 分钟")
+                LabeledContent("长休息间隔", value: "每 4 个完整番茄")
+            } header: {
+                Text("专注与休息")
+            } footer: {
+                Text("新的专注时长从下一轮开始生效。")
+            }
+            Section {
+                Toggle(isOn: $model.remind) { Label("到点提醒", systemImage: "bell.fill") }
+            } header: {
+                Text("提醒")
+            } footer: {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let note = model.notificationNote {
+                        Text(note).foregroundStyle(.primary)
+                    }
+                    Text("专注和休息到点后继续计时。休息时，点「继续 Session」才会开始下一轮。")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("设置")
+        .navigationDestination(isPresented: $model.showCloud) { CloudSettings(model: $model) }
+    }
+}

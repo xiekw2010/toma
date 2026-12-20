@@ -1,0 +1,47 @@
+# Toma 🍅
+
+Toma 是一个 macOS、iPhone 和 iPad 共用的番茄钟。用 SwiftUI、系统玻璃控件和 Swift Charts 实现，无第三方运行时依赖。
+
+## 使用
+
+1. 写下这次要做的事，点「开始专注」。每轮默认 25 分钟，开始前可调整到 1–180 分钟。
+2. 「暂停」停在本轮。「休息」结算本轮，休息默认 5 分钟，每完成 4 个完整番茄提供 15 分钟长休息。
+3. 到点仅提醒。专注超时继续累计有效时间。休息超时始终属于休息，手动点「继续 Session」才开始下一轮。
+4. 「放弃本轮」清掉这一轮的有效时间，之前的番茄和当前 Session 仍保留。点「结束」把有有效专注时间的 Session 保存为一条记录。
+5. 在时间轴查看每段专注、暂停和休息。统计按 Session 开始日期归档，显示有效时长、完整番茄数及周、月、年趋势。
+
+Mac 菜单栏可以查看进度、暂停或继续、增减本轮 5 分钟、休息、放弃本轮、结束、重复上次专注。关闭主窗口后菜单栏仍可用。
+
+## 开发
+
+需要 Xcode 26 和 macOS 26、iOS 26 或 iPadOS 26。直接打开 `Toma.xcodeproj`，选择共享的 Toma Scheme。工程已提交，日常构建无需安装 XcodeGen。如修改 `project.yml`，在项目根目录运行 `xcodegen generate` 重新生成。
+
+开发签名使用 Xcode 自动管理。应用标识为 `com.xiekw2010.toma`，私有容器为 `iCloud.com.xiekw2010.toma`。Debug 使用 Development 环境。不同团队需更换开发团队、应用标识和容器，并同步更新 entitlements 和 Cloud.swift。签名证书、密钥、描述文件和设备数据不属于仓库。
+
+## 本地记录与同步
+
+- 所有窗口和菜单栏共用一个 Store。每次状态变化时，把计时锚点、片段、记录和偏好原子写入应用沙盒的 Application Support/Toma/sessions.plist。计时不依赖后台每秒执行。
+- 在设置中管理本机的 iCloud 开关。开启时使用系统 iCloud 账户的 CloudKit 私有数据库，首次同步绑定当前账户。更换账户后暂停上传，避免向另一个账户写入原记录。界面状态和未提交的名称留在本机。
+- 进入前台、状态改变时同步。前台计时时每 10 秒检查一次，空闲时每 30 秒一次。Mac 菜单栏运行期间也会检查。休眠、离线或服务受限会延迟接力，重新打开时核对状态。
+- 同一时刻界面只保留一个 Session。多台离线设备同时开始时，合并后取最新启动的一个。已结束记录按 UUID 去重，已结束的 Session 不会被迟到的暂停操作重新打开。真正离线时无法强制其他设备立刻停止。
+- 云端采用单条 `TomaArchive` 私有记录，使用版本检查避免并发覆盖，较大数据使用 CKAsset。系统暂时拒绝请求时保留本机数据并退避重试。到点提醒由当前设备的系统通知负责，权限由各设备单独管理。
+
+## 自测
+
+在 Xcode 使用 Product → Test。默认测试使用隔离文件和模拟服务，不写个人 iCloud 记录，也不请求通知权限。
+
+```sh
+xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=macOS' test
+xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+xcodebuild -project Toma.xcodeproj -scheme Toma -destination 'platform=iOS Simulator,name=iPad Pro 11-inch (M5)' test
+```
+
+真实 CloudKit 集成测试需要开发签名和已登录的 iCloud 账号。它用随机命名的独立测试记录验证开始、读取、结束和再次读取，随后清理该条测试记录。不会访问个人计时记录。
+
+```sh
+xcodebuild -project Toma.xcodeproj -scheme Toma -configuration Debug \
+  -destination 'platform=macOS' 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG TOMA_CLOUD_TESTS' \
+  test -only-testing:TomaTests/CloudIntegrationTests
+```
+
+发布前需另行验证真实设备间接力、后台通知、CloudKit 生产环境架构和发行签名。

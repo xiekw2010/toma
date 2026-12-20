@@ -1,0 +1,20 @@
+<svg width="120" height="120" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs>
+<radialGradient id="skin" cx=".32" cy=".19" r=".81"><stop stop-color="#ff9461"/><stop offset=".34" stop-color="#ff6140"/><stop offset=".69" stop-color="#f94126"/><stop offset=".91" stop-color="#d82519"/><stop offset="1" stop-color="#ef432c"/></radialGradient>
+<linearGradient id="lobe" x1=".15" y1="0" x2=".99" y2=".2"><stop stop-color="#ff603a" stop-opacity="0"/><stop offset="1" stop-color="#ad190e" stop-opacity=".48"/></linearGradient>
+<linearGradient id="stem" x1="0" x2=".22" y1="0" y2="1"><stop stop-color="#8ebb3a"/><stop offset=".56" stop-color="#418137"/><stop offset="1" stop-color="#24552a"/></linearGradient>
+<linearGradient id="leaf" x1="0" x2=".8" y1="0" y2=".7"><stop stop-color="#a4cd46"/><stop offset="1" stop-color="#44802c"/></linearGradient>
+<linearGradient id="gleam" x1="0" y1="0" x2=".2" y2=".9"><stop stop-color="#fff6da" stop-opacity=".82"/><stop offset="1" stop-color="#fff6da" stop-opacity="0"/></linearGradient>
+<radialGradient id="tshadow"><stop stop-color="#ab2d1d" stop-opacity=".36"/><stop offset="1" stop-color="#cf3619" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="60" cy="106.5" rx="53" ry="9" fill="url(#tshadow)"/>
+<path d="M57 27C38 15 5 29 5 62 5 89 27 110 56 107Q69 112 85 104C111 94 123 57 108 38Q95 18 74 25Z" fill="url(#skin)"/>
+<path d="M72 28C111 36 104 88 84 104C105 96 116 67 105 45Q97 28 72 28" fill="url(#lobe)" opacity=".68"/>
+<path d="M45 35C21 41 21 92 49 106C28 102 9 46 45 35" fill="#e42113" opacity=".12"/>
+<path d="M39 40Q26 41 21 56C20 64 28 62 31 53Q34 45 39 40" fill="url(#gleam)"/>
+<ellipse cx="45" cy="45" rx="5.5" ry="3" transform="rotate(-22 45 45)" fill="#fff7d1" opacity=".42"/>
+<path d="M39 30Q50 37 47 44Q59 42 64 36Q71 37 83 36Q81 28 67 26Z" fill="#99220c" opacity=".34"/>
+<path d="M61 28Q52 15 37 17Q41 22 50 25Q30 21 22 32Q35 30 51 32Q46 35 45 43Q58 40 63 33Q73 39 86 35Q81 29 71 28Q84 27 90 21Q74 17 61 28Z" fill="url(#stem)"/>
+<path d="M60 29Q41 23 25 31Q34 23 50 25Q43 23 37 17Q56 16 60 29M61 29Q78 29 86 35Q77 27 70 28Q79 23 90 21Q71 18 61 29" fill="url(#leaf)"/>
+<path d="M60 31Q55 27 61 11Q62 6 68 6Q74 8 70 13Q65 19 64 30Z" fill="url(#stem)"/>
+<path d="M59 27Q59 7 68 7" fill="none" stroke="#b1d360" stroke-width="2" stroke-linecap="round"/>
+</svg>

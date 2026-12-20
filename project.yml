@@ -1,0 +1,78 @@
+name: Toma
+options:
+  developmentLanguage: zh-Hans
+  xcodeVersion: "26.0"
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+settings:
+  configs:
+    Debug:
+      TOMA_CLOUD_ENVIRONMENT: Development
+    Release:
+      TOMA_CLOUD_ENVIRONMENT: Production
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: FPEU65948A
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+targets:
+  Toma:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Toma
+        excludes: ["*.entitlements"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiekw2010.toma
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_CFBundleDisplayName: Toma
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        CODE_SIGN_ENTITLEMENTS: Toma/Toma.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": Toma/TomaMac.entitlements
+  TomaTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources: [Tests]
+    dependencies:
+      - target: Toma
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiekw2010.toma.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Toma.app/Toma"
+        "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/Toma.app/Contents/MacOS/Toma"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  TomaUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources: [UITests]
+    dependencies:
+      - target: Toma
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiekw2010.toma.uitests
+        TEST_TARGET_NAME: Toma
+schemes:
+  Toma:
+    build:
+      targets:
+        Toma: all
+    test:
+      gatherCoverageData: false
+      targets:
+        - TomaTests
+        - TomaUITests

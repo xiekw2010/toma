@@ -1,0 +1,193 @@
+import XCTest
+
+final class TomaUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func press(_ element: XCUIElement) {
+        if !element.exists { XCTAssertTrue(element.waitForExistence(timeout: 8)) }
+        if !element.isHittable { XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5)) }
+        #if os(macOS)
+        element.click()
+        #else
+        element.tap()
+        #endif
+    }
+
+    @MainActor
+    private func startSession(named name: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launch()
+
+        let field = app.textFields["focusName"]
+        let start = app.buttons["startFocus"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertFalse(start.isEnabled)
+        app.activate()
+        press(field)
+        field.typeText(name)
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        if start.isHittable {
+            press(start)
+        } else {
+            // A software keyboard can obscure the primary action on a small phone.
+            field.typeText("\n")
+        }
+        XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
+        return app
+    }
+
+    @MainActor
+    func testTwoRoundsSaveOneSessionInTimeline() async throws {
+        let name = "Review"
+        let app = startSession(named: name)
+        let pause = app.buttons["pauseResume"]
+        press(pause)
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
+        press(pause)
+        XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
+        // A real second of effective focus is the minimum duration for a record.
+        try await Task.sleep(for: .milliseconds(1100))
+        press(app.buttons["takeBreak"])
+        XCTAssertTrue(app.staticTexts["短休息"].waitForExistence(timeout: 5))
+        press(app.buttons["continueSession"])
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[name].exists)
+        press(app.buttons["finishSession"])
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+
+        #if os(macOS)
+        press(app.staticTexts.matching(identifier: "时间轴").firstMatch)
+        #else
+        // iPad can present the same destination in its tab bar or sidebar.
+        let tab = app.tabBars.buttons.matching(identifier: "时间轴").firstMatch
+        press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: "时间轴").firstMatch)
+        #endif
+        // Query specific identifiers. Some AppKit AXValue attributes are numbers.
+        let items = app.descendants(matching: .any)
+        let saved = items.matching(identifier: "historyEntry")
+        XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 8))
+        // A NavigationLink and its child share an identifier on iPad.
+        // Assert the actual count in the section header instead of counting AX nodes.
+        let count = items.matching(identifier: "sessionCount").firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        let text = [count.label, count.value as? String ?? ""]
+        XCTAssertTrue(text.contains(where: { $0.contains("1 个 Session") }), "\(text)")
+        press(saved.firstMatch)
+        XCTAssertTrue(app.staticTexts["完整番茄 0 个"].waitForExistence(timeout: 5)
+                      || app.staticTexts["有效专注"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testPausedSessionSurvivesRelaunch() {
+        let name = "Draft"
+        let app = startSession(named: name)
+        press(app.buttons["pauseResume"])
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
+
+        // Reuse the same launch arguments to reopen this test's local store.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts[name].exists)
+        XCTAssertFalse(app.textFields["focusName"].exists)
+        press(app.buttons["pauseResume"])
+        XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
+        press(app.buttons["finishSession"])
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testDurationChangesAndStatisticsAndSettings() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launch()
+        app.activate()
+        let duration = app.buttons["changeDuration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 15))
+        press(duration)
+        XCTAssertTrue(app.staticTexts["25"].waitForExistence(timeout: 5))
+        press(app.buttons["增加 5 分钟"])
+        XCTAssertTrue(app.staticTexts["30"].waitForExistence(timeout: 5))
+        press(app.buttons["减少 5 分钟"])
+        XCTAssertTrue(app.staticTexts["25"].waitForExistence(timeout: 5))
+        press(app.buttons["增加 5 分钟"])
+        press(app.buttons["完成"])
+        XCTAssertTrue(duration.wait(for: \.isHittable, toEqual: true, timeout: 5))
+
+        func navigate(to page: String) {
+            #if os(macOS)
+            press(app.staticTexts.matching(identifier: page).firstMatch)
+            #else
+            let tab = app.tabBars.buttons.matching(identifier: page).firstMatch
+            press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: page).firstMatch)
+            #endif
+        }
+        navigate(to: "统计")
+        XCTAssertTrue(app.staticTexts["有效专注"].waitForExistence(timeout: 5))
+        navigate(to: "设置")
+        let settings = app.descendants(matching: .any)
+        let interval = settings.matching(identifier: "minutesPreference")
+        XCTAssertTrue(interval.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    #if os(macOS)
+    @MainActor
+    func testMenuBarCountdownAndSessionControls() async throws {
+        let name = "Reading"
+        let app = startSession(named: name)
+        let tray = app.descendants(matching: .statusItem).matching(NSPredicate(
+            format: "title CONTAINS %@ OR label CONTAINS %@", name, name
+        )).firstMatch
+        XCTAssertTrue(tray.waitForExistence(timeout: 8))
+
+        // A status item can expose its text as AXTitle or AXDescription.
+        func secondsRemaining() -> Int? {
+            for text in [tray.title, tray.label, tray.value as? String ?? ""] {
+                for token in text.split(whereSeparator: \.isWhitespace) {
+                    let parts = token.split(separator: ":")
+                    if parts.count == 2, let minutes = Int(parts[0]), let seconds = Int(parts[1]) {
+                        return minutes * 60 + seconds
+                    }
+                }
+            }
+            return nil
+        }
+        let initial = try XCTUnwrap(secondsRemaining())
+        try await Task.sleep(for: .seconds(2))
+        let later = try XCTUnwrap(secondsRemaining())
+        XCTAssertLessThan(later, initial)
+
+        // macOS can put an extra in overflow or on another display. Keep
+        // validating the live extra and menu availability in that case.
+        let visible = tray.isHittable
+        func perform(_ title: String, windowButton: String) {
+            if visible {
+                press(tray)
+                press(app.menuItems[title])
+            } else {
+                let action = app.menuItems[title]
+                XCTAssertTrue(action.waitForExistence(timeout: 5))
+                XCTAssertTrue(action.isEnabled)
+                press(app.buttons[windowButton])
+            }
+        }
+        perform("暂停计时", windowButton: "pauseResume")
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tray.title.contains("暂停"))
+        let paused = try XCTUnwrap(secondsRemaining())
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(secondsRemaining(), paused)
+        perform("继续计时", windowButton: "pauseResume")
+        XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
+        XCTAssertFalse(tray.title.contains("暂停"))
+        perform("结束 Session", windowButton: "finishSession")
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+    }
+    #endif
+}
