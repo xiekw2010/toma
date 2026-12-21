@@ -1,5 +1,27 @@
 import SwiftUI
 
+#if os(macOS)
+extension OpenWindowAction {
+    @MainActor
+    func openFeedback(for id: UUID, in store: Store) {
+        store.selectFeedback(id)
+        self(id: "feedback")
+    }
+}
+
+struct FeedbackWindow: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        if let id = store.feedbackEntryID {
+            FeedbackEditor(entryID: id)
+                .id(id) // Keep selection, undo and marked text local to this Session.
+                .environmentObject(store)
+        }
+    }
+}
+#endif
+
 /// Only the view that receives a local finish opens this editor. History can
 /// also open it directly, without giving an unrated entry a default mood.
 struct FeedbackEditor: View {
@@ -132,22 +154,24 @@ struct FeedbackEditor: View {
             .focused($noteFocused)
             .font(.body)
             .scrollContentBackground(.hidden)
-            .accessibilityLabel("反馈笔记")
+            .accessibilityLabel("个人总结")
+            .accessibilityHint("有什么收获，或是什么让你分心了？")
             .accessibilityIdentifier("feedbackNote")
             .overlay(alignment: .topLeading) {
-                if feedback.note.isEmpty {
+                // An IME can display marked text before it updates the binding.
+                if !noteFocused && feedback.note.isEmpty {
                     Text("有什么收获，或是什么让你分心了？")
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
                         #if os(macOS)
-                        // NSTextView starts at the top. Leave room for its insertion point.
                         .padding(.leading, 2)
                         #else
                         .padding(.top, 7)
                         #endif
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
+                        .transition(.identity)
                 }
             }
             .padding(10)

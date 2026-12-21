@@ -172,7 +172,7 @@ struct History: View {
                     NavigationLink {
                         EntryDetails(entry: entry)
                     } label: {
-                        EntrySummary(entry: entry, mood: model.feedback[entry.id]?.mood)
+                        EntrySummary(entry: entry, feedback: model.feedback[entry.id])
                             .accessibilityIdentifier("historyEntry")
                     }
                     .contextMenu {
@@ -252,7 +252,7 @@ private struct ConfirmDeletion: ViewModifier {
 
 private struct EntrySummary: View {
     let entry: Entry
-    let mood: FocusMood?
+    let feedback: SessionFeedback?
     @Environment(\.calendar) private var calendar
 
     var body: some View {
@@ -284,6 +284,22 @@ private struct EntrySummary: View {
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.secondary)
+            if let preview = feedback?.summaryPreview {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "quote.opening")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text(verbatim: preview)
+                        .font(.callout)
+                        .foregroundStyle(.primary.opacity(0.82))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: 560, alignment: .leading)
+            }
             TimeStrip(spans: entry.spans).frame(height: 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,7 +311,7 @@ private struct EntrySummary: View {
         HStack(spacing: 5) {
             Text(verbatim: entry.name).font(.headline).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            if let mood {
+            if let mood = feedback?.mood {
                 MoodFace(mood: mood)
                     .frame(width: 28, height: 28)
                     .accessibilityElement()
@@ -357,10 +373,12 @@ private struct EntryDetails: View {
 
     private var reflection: some View {
         let feedback = store.model.feedback[entry.id]
-        return Section("反馈") {
+        let note = feedback?.note ?? ""
+        let hasNote = note.contains { !$0.isWhitespace }
+        return Section("个人总结") {
             Button {
                 #if os(macOS)
-                openWindow(id: "feedback", value: entry.id)
+                openWindow.openFeedback(for: entry.id, in: store)
                 #else
                 reviewing = true
                 #endif
@@ -371,7 +389,7 @@ private struct EntryDetails: View {
                         Text(mood.title).font(.headline).accessibilityIdentifier("savedMood")
                     }
                     Spacer(minLength: 0)
-                    Label(feedback == nil ? "添加反馈" : "编辑反馈", systemImage: "square.and.pencil")
+                    Label(hasNote ? "编辑总结" : "添加总结", systemImage: "square.and.pencil")
                         .foregroundStyle(.tint)
                 }
                 .contentShape(.rect)
@@ -379,8 +397,10 @@ private struct EntryDetails: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("editFeedback")
             .accessibilityValue(feedback?.mood?.title ?? "未评价")
-            if let note = feedback?.note, !note.isEmpty {
-                Text(verbatim: note).fixedSize(horizontal: false, vertical: true)
+            if hasNote {
+                Text(verbatim: note)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("savedNote")
             }

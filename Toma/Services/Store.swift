@@ -7,6 +7,10 @@ import SwiftUI
 @MainActor
 final class Store: ObservableObject {
     @Published private(set) var model = Model()
+    #if os(macOS)
+    @Published private(set) var feedbackEntryID: UUID?
+    #endif
+
     private let disk: DiskStore
     private let service: (any CloudService)?
     private let reminders: Reminders?
@@ -128,6 +132,14 @@ final class Store: ObservableObject {
         if model.syncState == .current { model.syncState = .connecting }
         requestSync()
     }
+
+    #if os(macOS)
+    func selectFeedback(_ id: UUID) {
+        guard feedbackEntryID != id else { return }
+        flushFeedback()
+        feedbackEntryID = id
+    }
+    #endif
 
     /// Merge an individual field into the latest value, including edits that
     /// arrived from another window or device while this editor was open.

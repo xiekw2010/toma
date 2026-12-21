@@ -78,6 +78,22 @@ final class TomaUITests: XCTestCase {
     }
 
     @MainActor
+    private func clearShortNote(_ note: XCUIElement, expecting text: String) {
+        press(note)
+        XCTAssertEqual(note.value as? String, text)
+        #if os(macOS)
+        note.typeKey("a", modifierFlags: .command)
+        note.typeText(XCUIKeyboardKey.delete.rawValue)
+        #else
+        // Use the software keyboard throughout. Sending Command-A while the
+        // sheet expands can switch keyboards and leave the old text unselected.
+        note.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+        note.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+        #endif
+        XCTAssertEqual(note.value as? String ?? "", "")
+    }
+
+    @MainActor
     func testFeedbackDefaultCloseEditAndClear() async throws {
         let app = startSession(named: "Read")
         try await Task.sleep(for: .milliseconds(1100))
@@ -111,10 +127,14 @@ final class TomaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["savedNote"].waitForExistence(timeout: 5))
         XCTAssertEqual(edit.value as? String, "专注")
         press(edit)
+        clearShortNote(note, expecting: "Review tomorrow")
+        note.typeText("Updated review")
+        XCTAssertEqual(note.value as? String, "Updated review")
+        dismissFeedback(in: app)
+        XCTAssertTrue(app.staticTexts["savedNote"].waitForExistence(timeout: 5))
+        press(edit)
         press(focused)
-        press(note)
-        note.typeKey("a", modifierFlags: .command)
-        note.typeText(XCUIKeyboardKey.delete.rawValue)
+        clearShortNote(note, expecting: "Updated review")
         dismissFeedback(in: app)
         XCTAssertTrue(app.staticTexts["savedNote"].waitForNonExistence(timeout: 5))
         XCTAssertEqual(edit.value as? String, "未评价")

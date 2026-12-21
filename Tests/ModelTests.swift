@@ -4,6 +4,17 @@ import XCTest
 @testable import Toma
 
 final class ModelTests: XCTestCase {
+    func testSummaryPreviewCompactsWhitespaceWithoutChangingTheOriginal() {
+        XCTAssertNil(SessionFeedback(mood: .neutral).summaryPreview)
+        XCTAssertNil(SessionFeedback(note: "  \n\t　 ").summaryPreview)
+        XCTAssertEqual(SessionFeedback(note: "读完了。").summaryPreview, "读完了。")
+        let paragraph = String(repeating: "找到了新的练习方法。", count: 20)
+        let original = "\n 开始\t练琴。\n\n　\(paragraph)  "
+        let feedback = SessionFeedback(note: original)
+        XCTAssertEqual(feedback.summaryPreview, "开始 练琴。 \(paragraph)")
+        XCTAssertEqual(feedback.note, original)
+    }
+
     func testFeedbackFacesHaveDecodableAnimationAndPoster() throws {
         for mood in FocusMood.allCases {
             let url = try XCTUnwrap(Bundle.main.url(forResource: "TomaFace-\(mood.rawValue)", withExtension: "apng"))
@@ -38,9 +49,10 @@ final class ModelTests: XCTestCase {
         model.live.takeBreak(at: at(1527))
         model.continueSession(at: at(1827))
 
-        // 25:27 of work, a 5:00 break, then 35:16 of work (+10:16 overtime).
+        // 92:59 earns three tomatoes, then 25:27 and 35:16 earn one each.
         let now = at(3943)
-        let expected = FocusTotals(seconds: 9222, completed: 3, sessions: 2)
+        let expected = FocusTotals(seconds: 9222, completed: 5, sessions: 2)
+        XCTAssertEqual(model.entries.first?.completed, 3)
         XCTAssertEqual(model.live.focusTotals(at: now), FocusTotals(seconds: 3643, completed: 2, sessions: 1))
         XCTAssertEqual(model.todayTotals(at: now, calendar: utc), expected)
         XCTAssertEqual(model.entries.count, 1)
@@ -49,7 +61,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(model.todayTotals(at: now, calendar: utc), expected)
     }
 
-    func testTodayCountsAtDeadlineAndReversesExtendedOrDiscardedRound() {
+    func testTodayRetainsCountAfterExtensionAndRollsBackAllDiscardedTomatoes() {
         var model = Model()
         model.draft = "写文档"
         model.startSession(at: zero)
@@ -66,10 +78,36 @@ final class ModelTests: XCTestCase {
         model.continueSession(at: at(2300))
         XCTAssertEqual(totals(3800), FocusTotals(seconds: 3000, completed: 2, sessions: 1))
         model.adjust(5)
-        XCTAssertEqual(totals(3800), FocusTotals(seconds: 3000, completed: 1, sessions: 1))
-        XCTAssertEqual(totals(4100).completed, 2)
-        model.discardRound(ifUnchanged: model.live, at: at(4100))
-        XCTAssertEqual(totals(4200), first)
+        XCTAssertEqual(totals(3800), FocusTotals(seconds: 3000, completed: 2, sessions: 1))
+        XCTAssertEqual(totals(5300).completed, 3)
+        XCTAssertEqual(totals(6800), FocusTotals(seconds: 6000, completed: 4, sessions: 1))
+        model.discardRound(ifUnchanged: model.live, at: at(6800))
+        XCTAssertEqual(totals(6900), first)
+        XCTAssertEqual(model.live.roundProgress(at: at(6900)).inCycle, 1)
+        model.endSession(at: at(6900))
+        XCTAssertEqual(model.saved?.totals, first)
+        XCTAssertEqual(totals(6900), first)
+    }
+
+    func testShortenedReminderDoesNotChangeCountingUnitBeforeOrAfterBreak() throws {
+        var model = Model()
+        model.adjust(5)
+        model.draft = "阅读"
+        model.startSession(at: zero)
+        model.adjust(-5)
+        // Restore before the first span is closed, when no prior goal is available.
+        let data = try JSONEncoder().encode(model.live)
+        model.live = try JSONDecoder().decode(Session.self, from: data)
+        XCTAssertEqual(model.live.deadline, at(1500))
+        XCTAssertEqual(model.todayTotals(at: at(1500), calendar: utc).completed, 0)
+        model.live.takeBreak(at: at(3000))
+        XCTAssertEqual(model.live.completed, 1)
+        model.continueSession(at: at(3300))
+        XCTAssertEqual(model.currentGoal, 30)
+        XCTAssertEqual(model.todayTotals(at: at(4800), calendar: utc).completed, 1)
+        XCTAssertEqual(model.todayTotals(at: at(5100), calendar: utc).completed, 2)
+        model.endSession(at: at(5100))
+        XCTAssertEqual(model.saved?.completed, 2)
     }
 
     func testTodayKeepsOvernightSessionOnItsStartDay() {

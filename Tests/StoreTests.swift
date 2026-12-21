@@ -67,6 +67,43 @@ final class StoreTests: XCTestCase {
     }
 
     @MainActor
+    func testReeditingReplacesOnlyTheSelectedSessionsSummary() throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        let first = startSession(in: store)
+        _ = try XCTUnwrap(store.finishSession(first, at: origin.addingTimeInterval(60)))
+        let second = startSession(in: store)
+        _ = try XCTUnwrap(store.finishSession(second, at: origin.addingTimeInterval(120)))
+
+        // Same name, different Session IDs. Switching editors must flush pending input.
+        #if os(macOS)
+        store.selectFeedback(first)
+        #endif
+        store.editFeedback(for: first, typing: true) { $0.note = "初稿" }
+        #if os(macOS)
+        store.selectFeedback(second)
+        XCTAssertEqual(store.feedbackEntryID, second)
+        #else
+        store.flushFeedback()
+        #endif
+        XCTAssertEqual(try disk.load().archive.feedback[first]?.note, "初稿")
+        store.editFeedback(for: second) { $0.note = "另一次写作" }
+        #if os(macOS)
+        store.selectFeedback(first)
+        XCTAssertEqual(store.feedbackEntryID, first)
+        #endif
+        store.editFeedback(for: first, typing: true) { $0.note = "定稿\n明天校对。" }
+        store.flushFeedback()
+
+        let saved = Store(disk: disk).model
+        XCTAssertEqual(saved.entries.count, 2)
+        XCTAssertEqual(saved.feedback, [
+            first: SessionFeedback(mood: .neutral, note: "定稿\n明天校对。"),
+            second: SessionFeedback(mood: .neutral, note: "另一次写作")
+        ])
+    }
+
+    @MainActor
     func testEmptyOrDisabledFinishDoesNotRequestFeedbackOrAddARating() throws {
         let disk = freshDisk()
         let store = Store(disk: disk)

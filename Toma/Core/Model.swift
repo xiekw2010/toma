@@ -7,6 +7,12 @@ nonisolated enum FocusMood: String, CaseIterable, Codable, Sendable {
 nonisolated struct SessionFeedback: Codable, Equatable, Sendable {
     var mood: FocusMood? = nil
     var note = ""
+
+    // Only compact the list preview. Editing and detail keep the original paragraphs.
+    var summaryPreview: String? {
+        let preview = note.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return preview.isEmpty ? nil : preview
+    }
 }
 
 enum SyncState: Equatable {

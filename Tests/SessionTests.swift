@@ -206,26 +206,77 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(entry.seconds, 1928 + 60)
     }
 
-    func testReachedRoundCountsOnceUntilExtendedOrDiscarded() throws {
+    func testOvertimeCountsWholeTomatoesWithoutStartingAnotherRound() throws {
         var session = running()
         XCTAssertEqual(session.roundProgress(at: at(1499.99)).total, 0)
         XCTAssertEqual(session.roundProgress(at: at(1500)).total, 1)
-        XCTAssertEqual(session.roundProgress(at: at(1620)).total, 1)
+        XCTAssertEqual(session.roundProgress(at: at(2999.99)).total, 1)
+        XCTAssertEqual(session.roundProgress(at: at(3000)).total, 2)
+        XCTAssertEqual(session.roundProgress(at: at(6600)).total, 4)
+        XCTAssertEqual(session.roundProgress(at: at(6600)).inCycle, 4)
+        XCTAssertEqual(session.timer(at(6600)), "+01:25:00")
+        XCTAssertEqual(session.phase, .running)
+        XCTAssertEqual(session.round, 1)
         XCTAssertEqual(session.completed, 0)
-        session.pauseOrResume(at: at(1620))
-        XCTAssertEqual(session.roundProgress(at: at(1920)).inCycle, 1)
-        session.target += 5
-        XCTAssertEqual(session.roundProgress(at: at(1920)).total, 0)
-        XCTAssertEqual(session.roundProgress(at: at(1920)).inCycle, 0)
-        session.pauseOrResume(at: at(1920))
-        XCTAssertEqual(session.roundProgress(at: at(2100)).total, 1)
-        session.discard(at: at(2110))
-        XCTAssertEqual(session.roundProgress(at: at(2210)).total, 0)
-        XCTAssertEqual(session.roundProgress(at: at(2210)).inCycle, 0)
-        XCTAssertNil(session.finish(at: at(2220)))
+        let entry = try XCTUnwrap(session.finish(at: at(6600)))
+        XCTAssertEqual(entry.completed, 4)
+        XCTAssertEqual(entry.seconds, 6600)
+        XCTAssertEqual(entry.spans.compactMap(\.round), [1])
     }
 
-    func testLongBreakOnlyAfterEveryFourthCompletedRound() throws {
+    func testChangingReminderPreservesOriginalUnitAcrossPauseAndRestore() throws {
+        var session = running(target: 20)
+        session.pauseOrResume(at: at(1200))
+        session.target += 5
+        let data = try JSONEncoder().encode(session)
+        var restored = try JSONDecoder().decode(Session.self, from: data)
+        XCTAssertEqual(restored.timer(at(1800)), "05:00")
+        XCTAssertEqual(restored.roundProgress(at: at(1800)).total, 1)
+        restored.pauseOrResume(at: at(1800))
+        XCTAssertEqual(restored.deadline, at(2100))
+        XCTAssertEqual(restored.roundProgress(at: at(2999.99)).total, 1)
+        XCTAssertEqual(restored.roundProgress(at: at(3000)).total, 2)
+        let entry = try XCTUnwrap(restored.finish(at: at(3000)))
+        XCTAssertEqual(entry.completed, 2)
+        XCTAssertEqual(entry.seconds, 2400)
+    }
+
+    func testPauseSplitsWorkButRemaindersDoNotCarryAcrossRounds() throws {
+        var session = running()
+        session.pauseOrResume(at: at(840))
+        session.pauseOrResume(at: at(2340))
+        XCTAssertEqual(session.roundProgress(at: at(2999.99)).total, 0)
+        XCTAssertEqual(session.roundProgress(at: at(3000)).total, 1)
+        session.takeBreak(at: at(3600)) // 35 minutes of work, 25 minutes paused.
+        XCTAssertEqual(session.completed, 1)
+        session.start(at: at(5100))
+        let entry = try XCTUnwrap(session.finish(at: at(6300))) // 20 minutes in round 2.
+        XCTAssertEqual(entry.seconds, 3300)
+        XCTAssertEqual(entry.spans.sum(.pause), 1500)
+        XCTAssertEqual(entry.spans.sum(.rest), 1500)
+        XCTAssertEqual(entry.completed, 1)
+    }
+
+    func testLongBreakWhenOvertimeCrossesFourWithoutLandingOnFour() {
+        var session = running()
+        session.takeBreak(at: at(4500))
+        XCTAssertEqual(session.completed, 3)
+        XCTAssertEqual(session.restMinutes, 5)
+        session.start(at: at(4800))
+        XCTAssertEqual(session.roundProgress(at: at(6300)).inCycle, 4)
+        XCTAssertEqual(session.roundProgress(at: at(7800)).inCycle, 1)
+        session.takeBreak(at: at(7800))
+        XCTAssertEqual(session.completed, 5)
+        XCTAssertEqual(session.restMinutes, 15)
+        XCTAssertEqual(session.roundProgress(at: at(7800)).inCycle, 1)
+        session.start(at: at(8700))
+        XCTAssertEqual(session.roundProgress(at: at(8700)).inCycle, 1)
+        session.takeBreak(at: at(10200))
+        XCTAssertEqual(session.completed, 6)
+        XCTAssertEqual(session.restMinutes, 5)
+    }
+
+    func testLongBreakAfterEveryFourthTomatoResetsDotsOnResume() throws {
         var session = running(target: 1)
         var date = zero
         for number in 1...8 {
@@ -310,6 +361,7 @@ final class SessionTests: XCTestCase {
         session.pauseOrResume(at: at(1200))
         session.target -= 5
         XCTAssertEqual(session.timer(at(1220)), "+00:00")
+        XCTAssertEqual(session.roundProgress(at: at(1220)).total, 0)
         session.pauseOrResume(at: at(1250))
         session.target += 5
         XCTAssertEqual(session.deadline, at(1550))

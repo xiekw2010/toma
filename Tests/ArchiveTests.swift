@@ -32,6 +32,64 @@ final class ArchiveTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString).appendingPathExtension("plist"))
     }
 
+    func testFiftyMinuteUnitSurvivesHandoffAndFinishAt110Minutes() throws {
+        let first = edited(Archive(), after: 0) { model, date in
+            model.minutes = 50
+            model.draft = "阅读"
+            model.startSession(at: date)
+            model.adjust(10)
+        }
+        let resumed = try PrivateCloud.unpack(PrivateCloud.pack(first))
+        let live = try XCTUnwrap(resumed.active?.value)
+        XCTAssertEqual(live.deadline, zero.addingTimeInterval(3600))
+        XCTAssertEqual(live.roundProgress(at: zero.addingTimeInterval(5999)).total, 1)
+        XCTAssertEqual(live.roundProgress(at: zero.addingTimeInterval(6000)).total, 2)
+        let end = zero.addingTimeInterval(6600)
+        let expected = FocusTotals(seconds: 6600, completed: 2, sessions: 1)
+        XCTAssertEqual(live.focusTotals(at: end), expected)
+        let finished = edited(resumed, after: 6600) { $0.endSession(at: $1) }
+        let disk = temporaryStore()
+        try disk.save(DeviceFile(archive: finished))
+        var restored = try disk.load().archive
+        let entry = try XCTUnwrap(restored.history.first)
+        XCTAssertEqual(entry.spans.first?.goal, 3000)
+        XCTAssertEqual(entry.totals, expected)
+        XCTAssertTrue(restored.deleteEntry(entry))
+    }
+
+    func testLegacyHistoryRecountsWholeRoundsAndPreservesMissingMetadata() throws {
+        let old = Entry(name: "阅读", date: zero, spans: [
+            Span(.work, 1200, round: 1, goal: 1500),
+            Span(.pause, 780, round: 1, goal: 1500),
+            Span(.work, 2400, round: 1, goal: 1800),
+            Span(.rest, 1500, round: 1, goal: 300),
+            Span(.discarded, 3000, round: 2, goal: 1500),
+            Span(.work, 2700, round: 2, goal: 3000)
+        ], completed: 1)
+        let decoder = PropertyListDecoder()
+        let restored = try decoder.decode(Entry.self, from: PropertyListEncoder().encode(old))
+        XCTAssertEqual(restored.completed, 2)
+        XCTAssertEqual(restored.spans, old.spans)
+        XCTAssertEqual(restored.seconds, 6300)
+        let unknown = Entry(name: "旧记录", date: zero, spans: [Span(.work, 6600)], completed: 1)
+        XCTAssertEqual(try decoder.decode(Entry.self, from: PropertyListEncoder().encode(unknown)), unknown)
+    }
+
+    func testLegacyActiveSessionRecountsSettledWorkAndKeepsOpenRound() throws {
+        var live = Session(phase: .running, name: "阅读", origin: zero)
+        live.takeBreak(at: zero.addingTimeInterval(3000))
+        live.start(at: zero.addingTimeInterval(3300))
+        live.pauseOrResume(at: zero.addingTimeInterval(4200))
+        live.target += 5
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(live)) as? [String: Any])
+        json.removeValue(forKey: "roundGoal")
+        json["completed"] = 1
+        var restored = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(restored.completed, 2)
+        restored.pauseOrResume(at: zero.addingTimeInterval(4500))
+        XCTAssertEqual(restored.finish(at: zero.addingTimeInterval(5100))?.completed, 3)
+    }
+
     func testHandoffAndDelayedEditsNeverReopenFinishedSession() throws {
         let mac = started("写提纲")
         let phone = edited(mac, after: 600) { $0.live.pauseOrResume(at: $1) }

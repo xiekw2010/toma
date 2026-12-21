@@ -72,7 +72,7 @@ struct Preferences: View {
             } header: {
                 Text("专注与休息")
             } footer: {
-                Text("新的专注时长从下一轮开始生效。")
+                Text("新时长从下一轮生效。每轮按开始时设定的时长计算番茄，中途加减时间只调整提醒。")
             }
             Section {
                 Toggle(isOn: $model.remind) { Label("到点提醒", systemImage: "bell.fill") }

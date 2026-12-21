@@ -10,6 +10,10 @@ struct TomaApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        #if os(macOS)
+        // The timer and the single feedback editor have different window roles.
+        NSWindow.allowsAutomaticWindowTabbing = false
+        #endif
         #if DEBUG && os(iOS)
         if CommandLine.arguments.contains("-TomaUITest") {
             // XCUITest waits for animations to stop before dispatching taps.
@@ -35,11 +39,8 @@ struct TomaApp: App {
                 // The timer remains in the menu bar after the last window closes.
                 store.setForeground(true)
             }
-        WindowGroup("Session 反馈", id: "feedback", for: UUID.self) { $entryID in
-            if let entryID {
-                FeedbackEditor(entryID: entryID)
-                    .environmentObject(store)
-            }
+        Window("Session 反馈", id: "feedback") {
+            FeedbackWindow(store: store)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)

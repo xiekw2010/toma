@@ -220,7 +220,7 @@ struct Tray: View {
         let currentID = live.id
         Button("结束 Session", systemImage: "stop.fill") {
             guard let entry = store.finishSession(currentID) else { return }
-            openWindow(id: "feedback", value: entry.id)
+            openWindow.openFeedback(for: entry.id, in: store)
             NSApp.activate()
         }.disabled(live.idle)
         Button("重复上次专注", systemImage: "repeat") {

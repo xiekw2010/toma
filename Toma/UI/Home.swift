@@ -159,7 +159,7 @@ struct Home: View {
         #if os(iOS)
         reflection = entry
         #else
-        openWindow(id: "feedback", value: entry.id)
+        openWindow.openFeedback(for: entry.id, in: store)
         #endif
     }
 
