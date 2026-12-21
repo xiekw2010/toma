@@ -99,6 +99,14 @@ struct Preferences: View {
             } footer: {
                 Text("关闭反馈窗口后，仍可在时间轴中补充反馈。")
             }
+            Section {
+                Link(destination: URL(string: "https://toma.veilbrowsers.com/")!) {
+                    Label("使用帮助", systemImage: "questionmark.circle")
+                }
+                Link(destination: URL(string: "https://toma.veilbrowsers.com/privacy")!) {
+                    Label("隐私政策", systemImage: "hand.raised")
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("设置")
