@@ -42,6 +42,116 @@ final class StoreTests: XCTestCase {
     }
     private let origin = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @MainActor
+    private func startSession(in store: Store) -> UUID {
+        var next = store.model
+        next.draft = "写作"
+        next.startSession(at: origin)
+        store.replace(next, now: origin)
+        return next.live.id
+    }
+
+    @MainActor
+    func testClosingFeedbackWithoutEditingKeepsNeutralRatingAfterRestart() throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        let id = startSession(in: store)
+        let entry = try XCTUnwrap(store.finishSession(id, at: origin.addingTimeInterval(60)))
+        XCTAssertEqual(entry.id, id)
+        XCTAssertNil(store.finishSession(id))
+        // No edit or dismiss callback is required to persist the default.
+        let restarted = Store(disk: disk)
+        XCTAssertEqual(restarted.model.entries, [entry])
+        XCTAssertEqual(restarted.model.feedback, [id: SessionFeedback(mood: .neutral)])
+        XCTAssertNil(restarted.model.saved)
+    }
+
+    @MainActor
+    func testEmptyOrDisabledFinishDoesNotRequestFeedbackOrAddARating() throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        let empty = startSession(in: store)
+        XCTAssertNil(store.finishSession(empty, at: origin))
+        XCTAssertTrue(store.model.entries.isEmpty)
+        XCTAssertTrue(store.model.feedback.isEmpty)
+
+        var preferences = store.model
+        preferences.showFeedback = false
+        store.replace(preferences)
+        let restarted = Store(disk: disk)
+        XCTAssertFalse(restarted.model.showFeedback)
+        let id = startSession(in: restarted)
+        XCTAssertNil(restarted.finishSession(id, at: origin.addingTimeInterval(60)))
+        XCTAssertEqual(restarted.model.entries.map(\.id), [id])
+        XCTAssertTrue(restarted.model.feedback.isEmpty)
+        XCTAssertTrue(try disk.load().archive.feedback.isEmpty)
+    }
+
+    @MainActor
+    func testNotesAutosaveAfterTypingAndFlushImmediatelyOnBackground() async throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        let id = startSession(in: store)
+        _ = try XCTUnwrap(store.finishSession(id, at: origin.addingTimeInterval(60)))
+        store.editFeedback(for: id) { $0.mood = .focused }
+        store.editFeedback(for: id, typing: true) { $0.note = "第一" }
+        store.editFeedback(for: id, typing: true) { $0.note = "第一段" }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while ContinuousClock.now < deadline {
+            if try disk.load().archive.feedback[id]?.note == "第一段" { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(try disk.load().archive.feedback[id], SessionFeedback(mood: .focused, note: "第一段"))
+        store.editFeedback(for: id, typing: true) { $0.note += "\n第二段" }
+        store.setForeground(false)
+        let restarted = Store(disk: disk)
+        XCTAssertEqual(restarted.model.feedback[id], SessionFeedback(mood: .focused, note: "第一段\n第二段"))
+    }
+
+    @MainActor
+    func testFeedbackSyncDoesNotPresentOnOtherDeviceOrSyncLocalPreferences() async throws {
+        let service = TestCloud()
+        let mac = Store(disk: freshDisk(), service: service)
+        let disk = freshDisk()
+        let phone = Store(disk: disk, service: service)
+        var preferences = phone.model
+        preferences.soundEnabled = false
+        phone.replace(preferences)
+        let id = startSession(in: mac)
+        await mac.synchronize()
+        await phone.synchronize()
+        XCTAssertEqual(phone.model.live.id, id)
+        let entry = try XCTUnwrap(mac.finishSession(id, at: origin.addingTimeInterval(60)))
+        mac.editFeedback(for: id) { $0.note = "明天继续" }
+        await mac.synchronize()
+        await phone.synchronize()
+        XCTAssertTrue(phone.model.showFeedback)
+        XCTAssertNil(phone.model.saved)
+        XCTAssertEqual(phone.model.entries, [entry])
+        XCTAssertEqual(phone.model.feedback[id], SessionFeedback(mood: .neutral, note: "明天继续"))
+        preferences = phone.model
+        preferences.showFeedback = false
+        phone.replace(preferences)
+        let restarted = Store(disk: disk, service: service)
+        XCTAssertFalse(restarted.model.soundEnabled)
+        XCTAssertFalse(restarted.model.showFeedback)
+        restarted.editFeedback(for: id) { $0.mood = .focused }
+        await restarted.synchronize()
+        await mac.synchronize()
+        XCTAssertEqual(mac.model.feedback[id], SessionFeedback(mood: .focused, note: "明天继续"))
+        XCTAssertTrue(mac.model.showFeedback)
+        XCTAssertTrue(mac.model.soundEnabled)
+
+        mac.editFeedback(for: id, typing: true) { $0.note = "待保存" }
+        try mac.deleteEntry(entry)
+        mac.flushFeedback()
+        await mac.synchronize()
+        await restarted.synchronize()
+        XCTAssertTrue(mac.model.feedback.isEmpty)
+        XCTAssertTrue(restarted.model.feedback.isEmpty)
+        XCTAssertTrue(try disk.load().archive.feedback.isEmpty)
+    }
+
     func testRealPayloadRoundTripAndDamagedData() throws {
         var model = Model()
         model.draft = "阅读 📚"
@@ -94,6 +204,94 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(phone.model.entries, restarted.model.entries)
         XCTAssertTrue(mac.model.live.idle)
         XCTAssertEqual(mac.model.syncState, .current)
+    }
+
+    @MainActor
+    func testOfflineDeletePersistsAndClearsOtherDevicesAfterReconnect() async throws {
+        let service = TestCloud()
+        let disk = freshDisk()
+        let mac = Store(disk: freshDisk(), service: service)
+        let phone = Store(disk: disk, service: service)
+        var first = mac.model
+        first.draft = "同名"
+        first.startSession(at: origin)
+        mac.replace(first)
+        first.endSession(at: origin.addingTimeInterval(1500))
+        mac.replace(first)
+        let entry = try XCTUnwrap(mac.model.saved)
+        await mac.synchronize()
+        await phone.synchronize()
+        XCTAssertEqual(phone.model.entries, [entry])
+        await service.setOffline(true)
+        try phone.deleteEntry(entry)
+        await phone.synchronize()
+        XCTAssertEqual(phone.model.syncState, .pending)
+        XCTAssertTrue(phone.model.entries.isEmpty)
+        let restored = Store(disk: disk, service: service)
+        XCTAssertTrue(restored.model.entries.isEmpty)
+        XCTAssertEqual(mac.model.entries, [entry])
+        await service.setOffline(false)
+        await restored.synchronize()
+        await mac.synchronize()
+        XCTAssertTrue(mac.model.entries.isEmpty)
+        XCTAssertNil(mac.model.saved)
+        let server = await service.server
+        XCTAssertTrue(server.history.isEmpty)
+    }
+
+    @MainActor
+    func testDeletingOneOfTwoSameNameEntriesPreservesTodayAndLiveTimer() throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        let date = Calendar.current.startOfDay(for: .now)
+        for seconds in [60.0, 1500.0] {
+            var next = store.model
+            next.draft = "同名"
+            next.startSession(at: date.addingTimeInterval(seconds))
+            store.replace(next)
+            next.endSession(at: date.addingTimeInterval(2 * seconds))
+            store.replace(next)
+        }
+        let recent = try XCTUnwrap(store.model.saved)
+        let earlier = try XCTUnwrap(store.model.entries.last)
+        XCTAssertEqual(store.model.today.count, 2)
+        let stale = Entry(id: recent.id, name: recent.name, date: recent.date, spans: [], completed: 0)
+        XCTAssertThrowsError(try store.deleteEntry(stale)) { error in
+            XCTAssertEqual(error as? StoreError, .entryChanged)
+        }
+        XCTAssertEqual(store.model.saved, recent)
+        var active = store.model
+        active.draft = "同名"
+        active.startSession(at: date.addingTimeInterval(3600))
+        store.replace(active)
+        try store.deleteEntry(recent)
+        try store.deleteEntry(recent)
+        XCTAssertEqual(store.model.today, [earlier])
+        XCTAssertEqual(store.model.today.map(\.seconds), [60])
+        XCTAssertEqual(store.model.today.map(\.completed), [0])
+        XCTAssertEqual(store.model.live, active.live)
+        let restored = Store(disk: disk)
+        XCTAssertEqual(restored.model.live, active.live)
+        XCTAssertEqual(restored.model.entries, [earlier])
+    }
+
+    @MainActor
+    func testDeleteFailureDoesNotRemoveEntryFromMemory() throws {
+        // A file as the parent component makes the temporary store unwritable.
+        let parent = freshDisk()
+        try parent.save(DeviceFile())
+        let store = Store(disk: DiskStore(url: parent.url.appendingPathComponent("sessions.plist")))
+        var next = store.model
+        next.draft = "保留记录"
+        next.startSession(at: origin)
+        store.replace(next)
+        next.endSession(at: origin.addingTimeInterval(60))
+        store.replace(next)
+        let entry = try XCTUnwrap(store.model.saved)
+        XCTAssertThrowsError(try store.deleteEntry(entry))
+        XCTAssertEqual(store.model.saved, entry)
+        XCTAssertEqual(store.model.entries, [entry])
+        XCTAssertEqual(try parent.load(), DeviceFile())
     }
 
     @MainActor

@@ -1,12 +1,90 @@
 import Foundation
+import ImageIO
 import XCTest
 @testable import Toma
 
 final class ModelTests: XCTestCase {
+    func testFeedbackFacesHaveDecodableAnimationAndPoster() throws {
+        for mood in FocusMood.allCases {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: "TomaFace-\(mood.rawValue)", withExtension: "apng"))
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+            let count = CGImageSourceGetCount(source)
+            XCTAssertGreaterThan(count, 1)
+            for index in 0..<count {
+                XCTAssertNotNil(CGImageSourceCreateImageAtIndex(source, index, nil))
+            }
+        }
+    }
+
     private let zero = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func at(_ seconds: TimeInterval) -> Date {
         zero.addingTimeInterval(seconds)
+    }
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }
+
+    func testTodayCombinesSavedAndLiveRoundsWithoutDoubleCountingAtFinish() {
+        var model = Model()
+        model.draft = "阅读"
+        model.startSession(at: at(-6000))
+        model.endSession(at: at(-421))
+        model.draft = "新规划"
+        model.startSession(at: zero)
+        model.live.takeBreak(at: at(1527))
+        model.continueSession(at: at(1827))
+
+        // 25:27 of work, a 5:00 break, then 35:16 of work (+10:16 overtime).
+        let now = at(3943)
+        let expected = FocusTotals(seconds: 9222, completed: 3, sessions: 2)
+        XCTAssertEqual(model.live.focusTotals(at: now), FocusTotals(seconds: 3643, completed: 2, sessions: 1))
+        XCTAssertEqual(model.todayTotals(at: now, calendar: utc), expected)
+        XCTAssertEqual(model.entries.count, 1)
+        model.endSession(at: now)
+        XCTAssertEqual(model.entries.count, 2)
+        XCTAssertEqual(model.todayTotals(at: now, calendar: utc), expected)
+    }
+
+    func testTodayCountsAtDeadlineAndReversesExtendedOrDiscardedRound() {
+        var model = Model()
+        model.draft = "写文档"
+        model.startSession(at: zero)
+        func totals(_ seconds: TimeInterval) -> FocusTotals {
+            model.todayTotals(at: at(seconds), calendar: utc)
+        }
+        let first = FocusTotals(seconds: 1500, completed: 1, sessions: 1)
+        XCTAssertEqual(totals(1499.9).completed, 0)
+        XCTAssertEqual(totals(1500), first)
+        model.live.pauseOrResume(at: at(1500))
+        XCTAssertEqual(totals(1700), first)
+        model.live.takeBreak(at: at(1700))
+        XCTAssertEqual(totals(2300), first)
+        model.continueSession(at: at(2300))
+        XCTAssertEqual(totals(3800), FocusTotals(seconds: 3000, completed: 2, sessions: 1))
+        model.adjust(5)
+        XCTAssertEqual(totals(3800), FocusTotals(seconds: 3000, completed: 1, sessions: 1))
+        XCTAssertEqual(totals(4100).completed, 2)
+        model.discardRound(ifUnchanged: model.live, at: at(4100))
+        XCTAssertEqual(totals(4200), first)
+    }
+
+    func testTodayKeepsOvernightSessionOnItsStartDay() {
+        var model = Model()
+        let midnight = utc.startOfDay(for: zero)
+        let finish = midnight.addingTimeInterval(60)
+        model.draft = "阅读"
+        model.startSession(at: midnight.addingTimeInterval(-1800))
+        let yesterday = midnight.addingTimeInterval(-1)
+        XCTAssertEqual(model.todayTotals(at: yesterday, calendar: utc).completed, 1)
+        XCTAssertEqual(model.todayTotals(at: midnight, calendar: utc), FocusTotals())
+        model.endSession(at: finish)
+        XCTAssertEqual(model.todayTotals(at: finish, calendar: utc), FocusTotals())
+        XCTAssertEqual(model.todayTotals(at: yesterday, calendar: utc),
+                       FocusTotals(seconds: 1860, completed: 1, sessions: 1))
     }
 
     func testWindowNavigationAndDraftStayLocalWhileSessionAndSettingsAreShared() throws {

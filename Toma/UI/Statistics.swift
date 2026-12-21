@@ -17,12 +17,13 @@ private enum Period: String, CaseIterable {
 private struct Bucket: Identifiable {
     let id: Int
     let date: Date
-    let entries: [Entry]
-    var seconds: Int { entries.reduce(0) { $0 + $1.seconds } }
+    var totals = FocusTotals()
+    var seconds: Int { totals.seconds }
 }
 
 struct Statistics: View {
     let entries: [Entry]
+    let live: Session
     @State private var period: Period = .week
     @State private var offset = 0
     @State private var selected: Int?
@@ -48,13 +49,15 @@ struct Statistics: View {
         let first = range.start
         let next = range.end
         let n = cal.dateComponents([increment], from: first, to: next).value(for: increment) ?? 0
-        let grouped = Dictionary(grouping: entries.filter { $0.date >= first && $0.date < next }) { entry in
-            cal.dateComponents([increment], from: first, to: entry.date).value(for: increment) ?? 0
-        }
-        return (0..<n).map { i in
+        var bins = (0..<n).map { i in
             let date = cal.date(byAdding: increment, value: i, to: first) ?? first
-            return Bucket(id: i, date: date, entries: grouped[i] ?? [])
+            return Bucket(id: i, date: date)
         }
+        for entry in entries where entry.date >= first && entry.date < next {
+            let i = cal.dateComponents([increment], from: first, to: entry.date).value(for: increment) ?? 0
+            if bins.indices.contains(i) { bins[i].totals = bins[i].totals + entry.totals }
+        }
+        return bins
     }
     private func elapsedDays(in selectedBucket: Bucket?) -> Int {
         let component: Calendar.Component = period == .year ? .month : .day
@@ -109,7 +112,7 @@ struct Statistics: View {
             value: Binding<String?>(
                 get: { selected.map(String.init) },
                 set: { key in
-                    guard let key, let index = Int(key), bins.indices.contains(index), !bins[index].entries.isEmpty else {
+                    guard let key, let index = Int(key), bins.indices.contains(index), bins[index].totals.sessions > 0 else {
                         selected = nil
                         return
                     }
@@ -129,13 +132,30 @@ struct Statistics: View {
     }
 
     var body: some View {
-        let bins = buckets
+        // Group history once. Each tick changes at most one day (or month).
+        let saved = buckets
+        let unit: Calendar.Component = period == .year ? .month : .day
+        let index = live.idle || entries.contains(where: { $0.id == live.id }) ? nil :
+            saved.firstIndex { calendar.isDate($0.date, equalTo: live.origin, toGranularity: unit) }
+        TimelineView(.periodic(from: .now, by: index != nil && live.phase == .running ? 1 : 60)) { _ in
+            report(saved, liveIndex: index, at: .now)
+        }
+        .onChange(of: period) {
+            offset = 0
+            selected = nil
+        }
+        .navigationTitle("统计")
+    }
+
+    private func report(_ saved: [Bucket], liveIndex: Int?, at date: Date) -> some View {
+        var bins = saved
+        if let i = liveIndex { bins[i].totals = bins[i].totals + live.focusTotals(at: date) }
         let focus = bins.first { $0.id == selected }
-        let list = focus?.entries ?? bins.flatMap(\.entries)
-        let total = list.reduce(0) { $0 + $1.seconds }
+        let totals = focus?.totals ?? bins.reduce(FocusTotals()) { $0 + $1.totals }
+        let total = totals.seconds
         let days = elapsedDays(in: focus)
         let singleDay = focus != nil && period != .year
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Picker("统计周期", selection: $period) {
                     ForEach(Period.allCases, id: \.self) { Text($0.rawValue) }
@@ -169,9 +189,10 @@ struct Statistics: View {
                     }
                     Text(duration(total))
                         .font(.system(size: 42, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.58)
                 }
-                if list.isEmpty {
+                if totals.sessions == 0 {
                     ContentUnavailableView("该时段暂无专注记录", systemImage: "chart.bar")
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
@@ -180,19 +201,14 @@ struct Statistics: View {
                         chart(bins)
                     }
                     Divider()
-                    metric("完整番茄", icon: "timer", value: "\(list.reduce(0) { $0 + $1.completed }) 个")
-                    metric("Session 数量", icon: "list.bullet", value: "\(list.count) 次")
+                    metric("完整番茄", icon: "timer", value: "\(totals.completed) 个")
+                    metric("Session 数量", icon: "list.bullet", value: "\(totals.sessions) 次")
                     metric(singleDay ? "平均每次专注" : "日均专注", icon: "clock",
-                           value: duration(total / (singleDay ? list.count : days)))
+                           value: duration(total / (singleDay ? totals.sessions : days)))
                 }
             }
             .padding(24).frame(maxWidth: 780)
             .frame(maxWidth: .infinity)
         }
-        .onChange(of: period) {
-            offset = 0
-            selected = nil
-        }
-        .navigationTitle("统计")
     }
 }

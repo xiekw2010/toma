@@ -1,5 +1,14 @@
 import SwiftUI
 
+nonisolated enum FocusMood: String, CaseIterable, Codable, Sendable {
+    case distracted, neutral, focused
+}
+
+nonisolated struct SessionFeedback: Codable, Equatable, Sendable {
+    var mood: FocusMood? = nil
+    var note = ""
+}
+
 enum SyncState: Equatable {
     case local, connecting, current, pending, unavailable, otherAccount, damaged, quota, setup, serverError
 
@@ -77,9 +86,12 @@ struct Model: Equatable {
     var minutes = 25
     var live = Session()
     var entries: [Entry] = []
+    var feedback: [UUID: SessionFeedback] = [:]
     var cloud = true
     var showCloud = false
     var remind = true
+    var soundEnabled = true
+    var showFeedback = true
     var saved: Entry?
     var syncState: SyncState = .connecting
     var notificationNote: String?
@@ -89,8 +101,21 @@ struct Model: Equatable {
     var syncIcon: String { syncState.icon }
     var title: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     var accent: Color { live.resting ? .tea : .tomato }
-    var today: [Entry] { entries.filter { Calendar.current.isDateInToday($0.date) } }
+    var today: [Entry] { savedEntries(on: .now, calendar: .current) }
     var currentGoal: Int { live.idle ? minutes : live.target }
+
+    private func savedEntries(on date: Date, calendar: Calendar) -> [Entry] {
+        guard let day = calendar.dateInterval(of: .day, for: date) else { return [] }
+        return entries.filter { $0.date >= day.start && $0.date < day.end }
+    }
+
+    func todayTotals(at date: Date, calendar: Calendar = .current) -> FocusTotals {
+        let saved = savedEntries(on: date, calendar: calendar)
+        let totals = saved.reduce(FocusTotals()) { $0 + $1.totals }
+        guard !live.idle, calendar.isDate(live.origin, inSameDayAs: date),
+              !saved.contains(where: { $0.id == live.id }) else { return totals }
+        return totals + live.focusTotals(at: date)
+    }
 
     mutating func startSession(at date: Date = .now) {
         guard live.idle, !title.isEmpty else { return }
@@ -129,5 +154,7 @@ struct Model: Equatable {
         if live.id != newLive.id { draft = ""; saved = nil }
         live = newLive
         entries = archive.history
+        feedback = archive.feedback
+        if let saved, !entries.contains(where: { $0.id == saved.id }) { self.saved = nil }
     }
 }

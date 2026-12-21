@@ -43,6 +43,84 @@ final class TomaUITests: XCTestCase {
     }
 
     @MainActor
+    private func dismissFeedback(in app: XCUIApplication, closeWindow: Bool = false) {
+        let button = app.buttons["feedbackDone"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 7))
+        if closeWindow {
+            #if os(macOS)
+            app.typeKey("w", modifierFlags: .command)
+            #else
+            press(app.buttons["feedbackClose"])
+            #endif
+        } else {
+            press(button)
+        }
+        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openTimeline(in app: XCUIApplication) {
+        #if os(macOS)
+        press(app.staticTexts.matching(identifier: "时间轴").firstMatch)
+        #else
+        // iPad can present the same destination in its tab bar or sidebar.
+        let tab = app.tabBars.buttons.matching(identifier: "时间轴").firstMatch
+        press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: "时间轴").firstMatch)
+        #endif
+    }
+
+    @MainActor
+    private func finishAndOpenTimeline(in app: XCUIApplication) {
+        press(app.buttons["finishSession"])
+        dismissFeedback(in: app)
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+        openTimeline(in: app)
+    }
+
+    @MainActor
+    func testFeedbackDefaultCloseEditAndClear() async throws {
+        let app = startSession(named: "Read")
+        try await Task.sleep(for: .milliseconds(1100))
+        press(app.buttons["finishSession"])
+        let neutral = app.buttons["feedback-neutral"].firstMatch
+        XCTAssertTrue(neutral.waitForExistence(timeout: 8))
+        #if os(macOS)
+        let window = app.windows.containing(.button, identifier: "feedbackDone").firstMatch
+        XCTAssertTrue(window.exists)
+        let preview = XCTAttachment(screenshot: window.screenshot())
+        #else
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        #endif
+        preview.name = "Session feedback"
+        preview.lifetime = .keepAlways
+        add(preview)
+        dismissFeedback(in: app, closeWindow: true)
+        openTimeline(in: app)
+        let item = app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch
+        press(item)
+        let edit = app.buttons["editFeedback"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        XCTAssertEqual(edit.value as? String, "一般")
+        press(edit)
+        let focused = app.buttons["feedback-focused"].firstMatch
+        press(focused)
+        let note = app.textViews["feedbackNote"].firstMatch
+        press(note)
+        note.typeText("Review tomorrow")
+        dismissFeedback(in: app)
+        XCTAssertTrue(app.staticTexts["savedNote"].waitForExistence(timeout: 5))
+        XCTAssertEqual(edit.value as? String, "专注")
+        press(edit)
+        press(focused)
+        press(note)
+        note.typeKey("a", modifierFlags: .command)
+        note.typeText(XCUIKeyboardKey.delete.rawValue)
+        dismissFeedback(in: app)
+        XCTAssertTrue(app.staticTexts["savedNote"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(edit.value as? String, "未评价")
+    }
+
+    @MainActor
     func testDeadlinesShowReminderAndWaitForUser() {
         let app = XCUIApplication()
         for mode in ["focus", "rest"] {
@@ -62,6 +140,7 @@ final class TomaUITests: XCTestCase {
             XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
             XCTAssertTrue(app.staticTexts["Deadline"].exists)
             press(app.buttons["finishSession"])
+            dismissFeedback(in: app)
             XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
             app.terminate()
         }
@@ -83,16 +162,8 @@ final class TomaUITests: XCTestCase {
         press(app.buttons["continueSession"])
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts[name].exists)
-        press(app.buttons["finishSession"])
-        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+        finishAndOpenTimeline(in: app)
 
-        #if os(macOS)
-        press(app.staticTexts.matching(identifier: "时间轴").firstMatch)
-        #else
-        // iPad can present the same destination in its tab bar or sidebar.
-        let tab = app.tabBars.buttons.matching(identifier: "时间轴").firstMatch
-        press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: "时间轴").firstMatch)
-        #endif
         // Query specific identifiers. Some AppKit AXValue attributes are numbers.
         let items = app.descendants(matching: .any)
         let saved = items.matching(identifier: "historyEntry")
@@ -106,6 +177,56 @@ final class TomaUITests: XCTestCase {
         press(saved.firstMatch)
         XCTAssertTrue(app.staticTexts["完整番茄 0 个"].waitForExistence(timeout: 5)
                       || app.staticTexts["有效专注"].firstMatch.exists)
+    }
+
+    @MainActor
+    private func requestTimelineDeletion(in app: XCUIApplication) -> XCUIElement {
+        finishAndOpenTimeline(in: app)
+        let entry = app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        #if os(macOS)
+        entry.rightClick()
+        press(app.menuItems["删除 Session…"].firstMatch)
+        #else
+        entry.swipeLeft()
+        press(app.buttons["删除"].firstMatch)
+        #endif
+        return entry
+    }
+
+    @MainActor
+    private func respondToDeletion(in app: XCUIApplication, with title: String) {
+        #if os(macOS)
+        // The app-level button query can pick the Touch Bar instead of the sheet.
+        press(app.windows.buttons[title].firstMatch)
+        #else
+        press(app.alerts.buttons[title].firstMatch)
+        #endif
+    }
+
+    @MainActor
+    func testDeleteDirectlyFromTimeline() async throws {
+        let app = startSession(named: "Draft")
+        try await Task.sleep(for: .milliseconds(1100))
+        let entry = requestTimelineDeletion(in: app)
+        respondToDeletion(in: app, with: "删除")
+        XCTAssertTrue(app.staticTexts["当天没有专注记录"].waitForExistence(timeout: 5))
+        XCTAssertFalse(entry.exists)
+    }
+
+    @MainActor
+    func testCancelTimelineDeletionThenDeleteFromDetail() async throws {
+        let app = startSession(named: "Draft")
+        try await Task.sleep(for: .milliseconds(1100))
+        let entry = requestTimelineDeletion(in: app)
+        respondToDeletion(in: app, with: "取消")
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+
+        press(entry)
+        press(app.buttons["deleteSession"])
+        respondToDeletion(in: app, with: "删除")
+        XCTAssertTrue(app.staticTexts["当天没有专注记录"].waitForExistence(timeout: 5))
+        XCTAssertFalse(entry.exists)
     }
 
     @MainActor
@@ -124,6 +245,7 @@ final class TomaUITests: XCTestCase {
         press(app.buttons["pauseResume"])
         XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
         press(app.buttons["finishSession"])
+        dismissFeedback(in: app)
         XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
     }
 
@@ -212,6 +334,7 @@ final class TomaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
         XCTAssertFalse(tray.title.contains("暂停"))
         perform("结束 Session", windowButton: "finishSession")
+        dismissFeedback(in: app)
         XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
     }
     #endif

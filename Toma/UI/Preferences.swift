@@ -20,7 +20,7 @@ private struct CloudSettings: View {
             }
             Section("同步内容") {
                 Label("当前 Session", systemImage: "timer")
-                Label("专注记录", systemImage: "calendar")
+                Label("专注记录与反馈", systemImage: "calendar")
                 Label("计时设置", systemImage: "slider.horizontal.3")
             }
         }
@@ -85,6 +85,19 @@ struct Preferences: View {
                     }
                     Text("专注和休息到点后继续计时。休息时，点「继续 Session」才会开始下一轮。")
                 }
+            }
+            Section {
+                Toggle(isOn: $model.soundEnabled) { Label("提示音", systemImage: "speaker.wave.2.fill") }
+                    .disabled(!model.remind)
+                    .accessibilityIdentifier("soundEnabled")
+                Toggle(isOn: $model.showFeedback) {
+                    Label("结束后显示反馈", systemImage: "text.bubble")
+                }
+                .accessibilityIdentifier("showFeedback")
+            } header: {
+                Text("仅在此设备")
+            } footer: {
+                Text("关闭反馈窗口后，仍可在时间轴中补充反馈。")
             }
         }
         .formStyle(.grouped)

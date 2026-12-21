@@ -69,6 +69,7 @@ private struct WeekButtonStyle: ButtonStyle {
 
 struct History: View {
     @Binding var model: Model
+    @State private var pendingDeletion: Entry?
     @State private var day: Date = .now
     @Environment(\.calendar) private var calendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -171,9 +172,21 @@ struct History: View {
                     NavigationLink {
                         EntryDetails(entry: entry)
                     } label: {
-                        EntrySummary(entry: entry)
+                        EntrySummary(entry: entry, mood: model.feedback[entry.id]?.mood)
                             .accessibilityIdentifier("historyEntry")
                     }
+                    .contextMenu {
+                        Button("删除 Session…", systemImage: "trash", role: .destructive) {
+                            pendingDeletion = entry
+                        }
+                    }
+                    #if os(iOS)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        // A destructive swipe role would hide the row before confirmation.
+                        Button("删除", systemImage: "trash") { pendingDeletion = entry }
+                            .tint(.red)
+                    }
+                    #endif
                 }
             } header: {
                 if !entries.isEmpty {
@@ -195,6 +208,7 @@ struct History: View {
             }
         }
         .navigationTitle("时间轴")
+        .modifier(ConfirmDeletion(selection: $pendingDeletion))
     }
 
     private func advance(_ days: Int) {
@@ -202,8 +216,43 @@ struct History: View {
     }
 }
 
+private struct ConfirmDeletion: ViewModifier {
+    @Binding var selection: Entry?
+    @EnvironmentObject private var store: Store
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        let presented = Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })
+        content
+            .alert("删除这个 Session？", isPresented: presented, presenting: selection) { entry in
+                Button("删除", role: .destructive) {
+                    do {
+                        try store.deleteEntry(entry)
+                    } catch StoreError.entryChanged {
+                        failure = "这条记录已更新。请核对时间轴中的最新记录后再删除。"
+                    } catch {
+                        failure = "记录已保留，请检查本机存储后重试。"
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: { entry in
+                let time = entry.date.formatted(date: .abbreviated, time: .shortened)
+                let scope = store.model.cloud ? "删除会同步到其他设备，且无法撤销。" : "此操作无法撤销。"
+                Text("「\(entry.name)」· \(time)\n所有轮次和反馈都将删除，统计也会更新。\(scope)")
+            }
+            .alert("未能删除 Session", isPresented: Binding(
+                get: { failure != nil }, set: { if !$0 { failure = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(failure ?? "")
+            }
+    }
+}
+
 private struct EntrySummary: View {
     let entry: Entry
+    let mood: FocusMood?
     @Environment(\.calendar) private var calendar
 
     var body: some View {
@@ -243,8 +292,16 @@ private struct EntrySummary: View {
     }
 
     private var title: some View {
-        Text(verbatim: entry.name).font(.headline).lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 5) {
+            Text(verbatim: entry.name).font(.headline).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let mood {
+                MoodFace(mood: mood)
+                    .frame(width: 28, height: 28)
+                    .accessibilityElement()
+                    .accessibilityLabel(mood.title)
+            }
+        }
     }
 
     private var value: some View {
@@ -288,7 +345,47 @@ private struct Segment: Identifiable {
 
 private struct EntryDetails: View {
     let entry: Entry
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var pendingDeletion: Entry?
     @Environment(\.calendar) private var calendar
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #else
+    @State private var reviewing = false
+    #endif
+
+    private var reflection: some View {
+        let feedback = store.model.feedback[entry.id]
+        return Section("反馈") {
+            Button {
+                #if os(macOS)
+                openWindow(id: "feedback", value: entry.id)
+                #else
+                reviewing = true
+                #endif
+            } label: {
+                HStack(spacing: 8) {
+                    if let mood = feedback?.mood {
+                        MoodFace(mood: mood).frame(width: 40, height: 40)
+                        Text(mood.title).font(.headline).accessibilityIdentifier("savedMood")
+                    }
+                    Spacer(minLength: 0)
+                    Label(feedback == nil ? "添加反馈" : "编辑反馈", systemImage: "square.and.pencil")
+                        .foregroundStyle(.tint)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("editFeedback")
+            .accessibilityValue(feedback?.mood?.title ?? "未评价")
+            if let note = feedback?.note, !note.isEmpty {
+                Text(verbatim: note).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("savedNote")
+            }
+        }
+    }
 
     private var segments: [Segment] {
         var cursor = entry.date
@@ -316,6 +413,7 @@ private struct EntryDetails: View {
             } footer: {
                 Text("总经过时间 \(duration(Int(entry.spans.sum())))")
             }
+            reflection
             Section("时间明细") {
                 ForEach(segments) { segment in
                     let span = segment.span
@@ -341,5 +439,19 @@ private struct EntryDetails: View {
             }
         }
         .navigationTitle(entry.name)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("删除 Session", systemImage: "trash") { pendingDeletion = entry }
+                    .accessibilityIdentifier("deleteSession")
+                    .help("删除 Session")
+            }
+        }
+        .modifier(ConfirmDeletion(selection: $pendingDeletion))
+        #if os(iOS)
+        .sheet(isPresented: $reviewing) { FeedbackEditor(entryID: entry.id) }
+        #endif
+        .onChange(of: store.model.entries.contains(entry)) { _, exists in
+            if !exists { dismiss() }
+        }
     }
 }

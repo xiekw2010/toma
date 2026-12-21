@@ -1,5 +1,8 @@
 import Foundation
 import XCTest
+#if os(macOS)
+import AppKit
+#endif
 @testable import Toma
 
 final class SessionTests: XCTestCase {
@@ -43,6 +46,101 @@ final class SessionTests: XCTestCase {
     private func running(target: Int = 25) -> Session {
         Session(phase: .running, name: "  家庭学习  ", origin: zero, anchor: zero, target: target)
     }
+
+    #if os(macOS)
+    @MainActor
+    func testTrayDrawsProgressBeforeFirstQuarter() throws {
+        let session = Session(phase: .running, name: "新规划", origin: zero)
+        let early = TrayLabel.image(for: session, date: at(159))
+        XCTAssertTrue(early.isTemplate)
+        XCTAssertEqual(early.accessibilityDescription, "新规划  22:21")
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(159)), 0.106, accuracy: 0.00001)
+        XCTAssertEqual(early.size, TrayLabel.image(for: session, date: at(162)).size)
+
+        // Sample the tomato's interior, below the leaves. Bitmap rows start at the top.
+        func fill(_ image: NSImage) throws -> CGFloat {
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let scale = CGFloat(pixels.pixelsWide) / image.size.width
+            let x = CGFloat(pixels.pixelsWide) - 7.5 * scale
+            let y = CGFloat(pixels.pixelsHigh) - 8 * scale
+            let radius = 4 * scale
+            var ink: CGFloat = 0
+            for row in 0..<pixels.pixelsHigh {
+                for col in Int(x - radius)..<Int(x + radius) {
+                    if hypot(CGFloat(col) + 0.5 - x, CGFloat(row) + 0.5 - y) < radius {
+                        ink += try XCTUnwrap(pixels.colorAt(x: col, y: row)).alphaComponent
+                    }
+                }
+            }
+            return ink
+        }
+        let full = try fill(TrayLabel.image(for: session, date: at(1500)))
+        XCTAssertGreaterThan(full, 0)
+        XCTAssertEqual(try fill(TrayLabel.image(for: session, date: zero)), 0, accuracy: 0.01)
+        XCTAssertEqual(try fill(early) / full, 0.106, accuracy: 0.03)
+        XCTAssertEqual(try fill(TrayLabel.image(for: session, date: at(750))) / full, 0.5, accuracy: 0.03)
+    }
+
+    @MainActor
+    func testTrayStateIconsAndBreakFill() throws {
+        // Compare only the template mask at the right edge, independent of the changing title.
+        func icon(_ image: NSImage) throws -> [CGFloat] {
+            XCTAssertTrue(image.isTemplate)
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+            let width = Int(15 * CGFloat(pixels.pixelsWide) / image.size.width)
+            var alpha: [CGFloat] = []
+            for row in 0..<pixels.pixelsHigh {
+                for col in (pixels.pixelsWide - width)..<pixels.pixelsWide {
+                    alpha.append(try XCTUnwrap(pixels.colorAt(x: col, y: row)).alphaComponent)
+                }
+            }
+            return alpha
+        }
+
+        let idle = TrayLabel.image(for: Session(), date: zero)
+        XCTAssertEqual(idle.accessibilityDescription, "Toma")
+        XCTAssertEqual(idle.size, NSSize(width: 15, height: 20))
+        var session = running()
+        let clock = try icon(idle)
+        let empty = try icon(TrayLabel.image(for: session, date: zero))
+        let full = try icon(TrayLabel.image(for: session, date: at(1500)))
+        XCTAssertGreaterThan(clock.reduce(0, +), empty.reduce(0, +))
+        XCTAssertEqual(try icon(TrayLabel.image(for: session, date: at(1545))), full)
+        session.pauseOrResume(at: at(750))
+        let paused = try icon(TrayLabel.image(for: session, date: at(750)))
+        XCTAssertEqual(try icon(TrayLabel.image(for: session, date: at(900))), paused)
+        session.takeBreak(at: at(900))
+        let cup = try icon(TrayLabel.image(for: session, date: at(900)))
+        let halfCup = try icon(TrayLabel.image(for: session, date: at(1050)))
+        let fullCup = try icon(TrayLabel.image(for: session, date: at(1200)))
+        XCTAssertEqual(Set([clock, empty, full, paused, cup]).count, 5)
+        XCTAssertLessThan(cup.reduce(0, +), halfCup.reduce(0, +))
+        XCTAssertLessThan(halfCup.reduce(0, +), fullCup.reduce(0, +))
+        session.start(at: at(1250))
+        XCTAssertEqual(try icon(TrayLabel.image(for: session, date: at(1250))), empty)
+        session.discard(at: at(1300))
+        XCTAssertEqual(try icon(TrayLabel.image(for: session, date: at(1300))), clock)
+    }
+
+    @MainActor
+    func testTrayTracksCurrentRoundPauseAndRest() {
+        var session = running()
+        session.pauseOrResume(at: at(150))
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(450)), 0.1)
+        session.target = 20
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(450)), 0.125)
+        session.pauseOrResume(at: at(450))
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(1550)), 1)
+        session.takeBreak(at: at(1550))
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(1550)), 0)
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(1625)), 0.25)
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(2000)), 1)
+        session.start(at: at(2000))
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(2000)), 0)
+        session.discard(at: at(2030))
+        XCTAssertEqual(TrayLabel.progress(for: session, date: at(2040)), 0)
+    }
+    #endif
 
     func testIdleIsStableAndRequiresAName() {
         var session = Session()
@@ -108,17 +206,42 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(entry.seconds, 1928 + 60)
     }
 
+    func testReachedRoundCountsOnceUntilExtendedOrDiscarded() throws {
+        var session = running()
+        XCTAssertEqual(session.roundProgress(at: at(1499.99)).total, 0)
+        XCTAssertEqual(session.roundProgress(at: at(1500)).total, 1)
+        XCTAssertEqual(session.roundProgress(at: at(1620)).total, 1)
+        XCTAssertEqual(session.completed, 0)
+        session.pauseOrResume(at: at(1620))
+        XCTAssertEqual(session.roundProgress(at: at(1920)).inCycle, 1)
+        session.target += 5
+        XCTAssertEqual(session.roundProgress(at: at(1920)).total, 0)
+        XCTAssertEqual(session.roundProgress(at: at(1920)).inCycle, 0)
+        session.pauseOrResume(at: at(1920))
+        XCTAssertEqual(session.roundProgress(at: at(2100)).total, 1)
+        session.discard(at: at(2110))
+        XCTAssertEqual(session.roundProgress(at: at(2210)).total, 0)
+        XCTAssertEqual(session.roundProgress(at: at(2210)).inCycle, 0)
+        XCTAssertNil(session.finish(at: at(2220)))
+    }
+
     func testLongBreakOnlyAfterEveryFourthCompletedRound() throws {
         var session = running(target: 1)
         var date = zero
         for number in 1...8 {
+            XCTAssertEqual(session.roundProgress(at: date).inCycle, (number - 1) % 4)
             date.addTimeInterval(60)
+            let progress = session.roundProgress(at: date)
+            XCTAssertEqual(progress.total, number)
+            XCTAssertEqual(progress.inCycle, (number - 1) % 4 + 1)
             session.takeBreak(at: date)
             let minutes = number.isMultiple(of: 4) ? 15 : 5
             XCTAssertEqual(session.completed, number)
             XCTAssertEqual(session.restMinutes, minutes)
             XCTAssertEqual(session.deadline, date.addingTimeInterval(Double(minutes * 60)))
             date.addTimeInterval(Double(minutes * 60))
+            XCTAssertEqual(session.roundProgress(at: date).total, number)
+            XCTAssertEqual(session.roundProgress(at: date).inCycle, progress.inCycle)
             session.start(at: date)
         }
         date.addTimeInterval(59)

@@ -22,34 +22,73 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
+private struct CompletedTomatoes: View {
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let visible = min(8, max(0, count))
+        HStack(spacing: 2) {
+            ForEach(0..<visible, id: \.self) { _ in
+                Image(decorative: "Tomato")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(minWidth: 0, maxWidth: 20, maxHeight: 20)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.55).combined(with: .opacity),
+                                            removal: .identity))
+            }
+            if count > visible {
+                Text(verbatim: "+\(count - visible)")
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 2)
+                    .layoutPriority(1)
+                    .contentTransition(reduceMotion ? .identity : .numericText())
+            }
+        }
+        .frame(height: visible > 0 ? 20 : 0)
+        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.25), value: count)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct Today: View {
     @Binding var model: Model
     var body: some View {
-        let entries = model.today
-        Button {
+        TimelineView(.periodic(from: .now, by: model.live.phase == .running ? 1 : 60)) { _ in
+            summary(model.todayTotals(at: .now))
+        }
+    }
+
+    private func summary(_ totals: FocusTotals) -> some View {
+        let time = duration(totals.seconds)
+        return Button {
             model.tab = .stats
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("今日已记录")
+                    Text("今日专注")
+                        .lineLimit(1).minimumScaleFactor(0.65)
                     Spacer()
                     Image(systemName: "chevron.right")
                 }
                 .font(.subheadline).foregroundStyle(.secondary)
-                Text(duration(entries.reduce(0) { $0 + $1.seconds }))
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                Text(time)
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.66)
-                Text("完整番茄 \(entries.reduce(0) { $0+$1.completed }) 个")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                CompletedTomatoes(count: totals.completed)
             }
             .padding(18)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("查看统计")
-        .accessibilityValue(
-            "\(duration(entries.reduce(0) { $0 + $1.seconds }))，完整番茄 \(entries.reduce(0) { $0 + $1.completed }) 个"
-        )
+        .accessibilityValue("今日专注 \(time)，完整番茄 \(totals.completed) 个")
     }
 }
 
@@ -93,7 +132,9 @@ private struct ReturnToTimer: View {
 
 struct Home: View {
     @Binding var model: Model
+    @EnvironmentObject private var store: Store
     #if os(iOS)
+    @State private var reflection: Entry?
     // Keep these above the adaptive navigation tree. Resizing or rotating an
     // iPad changes the navigation layout without replacing the window's state.
     @State private var controls = WindowControls()
@@ -109,21 +150,36 @@ struct Home: View {
             }
         )
     }
+    #else
+    @Environment(\.openWindow) private var openWindow
     #endif
+
+    private func finishSession(_ id: UUID) {
+        guard let entry = store.finishSession(id) else { return }
+        #if os(iOS)
+        reflection = entry
+        #else
+        openWindow(id: "feedback", value: entry.id)
+        #endif
+    }
 
     var body: some View {
         #if os(iOS)
-        HomeContent(model: windowModel)
+        HomeContent(model: windowModel, finishSession: finishSession)
             .onChange(of: model.live.id) { controls.draft = "" }
+            .sheet(item: $reflection) { entry in
+                FeedbackEditor(entryID: entry.id)
+            }
         #else
         // The Mac's single window and its menu share navigation commands.
-        HomeContent(model: $model)
+        HomeContent(model: $model, finishSession: finishSession)
         #endif
     }
 }
 
 private struct HomeContent: View {
     @Binding var model: Model
+    let finishSession: (UUID) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var notice: String?
@@ -131,6 +187,8 @@ private struct HomeContent: View {
     #if os(iOS)
     @State private var portrait = true
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #else
+    @EnvironmentObject private var store: Store
     #endif
     private var compact: Bool {
         #if os(iOS)
@@ -142,9 +200,9 @@ private struct HomeContent: View {
     @ViewBuilder private func screen(_ page: Page, withSidebar: Bool = false) -> some View {
         NavigationStack {
             switch page {
-            case .focus: Focus(model: $model, hasSidebar: withSidebar)
+            case .focus: Focus(model: $model, hasSidebar: withSidebar, finishSession: finishSession)
             case .timeline: History(model: $model)
-            case .stats: Statistics(entries: model.entries)
+            case .stats: Statistics(entries: model.entries, live: model.live)
             case .settings: Preferences(model: $model)
             }
         }
@@ -264,13 +322,19 @@ private struct HomeContent: View {
             guard let deadline = model.live.deadline, deadline > .now else { return }
             do {
                 try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
-                guard model.remind && model.live.deadline == deadline else { return }
+                #if os(macOS)
+                // Keep the in-app notice as a fallback when desktop alerts are unavailable.
+                if await store.hasDesktopBanner(for: deadline) { return }
+                #endif
+                guard !Task.isCancelled, model.remind, model.live.deadline == deadline else { return }
                 show(model.live.resting ? "休息时间已到，准备好后点「继续 Session」" : "已达目标，专注仍在计时")
             } catch {}
         }
         .onChange(of: model.saved?.id) {
-            if let entry = model.saved, model.storageWarning == nil {
+            if let entry = model.saved, !model.showFeedback, model.storageWarning == nil {
                 show("已保存 · 有效专注 \(duration(entry.seconds))")
+            } else if model.live.idle {
+                notice = nil
             }
         }
         #if os(macOS)

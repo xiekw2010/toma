@@ -71,7 +71,6 @@ private struct Dial: View {
     }
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
-        let count = session.completed % 4
         let ink = session.phase == .paused ? Color.secondary : color
         ZStack {
             TimelineView(.animation(minimumInterval: animateHand ? 1.0 / 30 : 1, paused: !session.ticking)) {
@@ -100,38 +99,46 @@ private struct Dial: View {
                         .accessibilityHidden(true)
                 }
                 TimelineView(.animation(minimumInterval: 1, paused: !session.ticking)) { tick in
-                    Text(verbatim: session.timer(tick.date))
-                        .font(.system(size: side * 0.212, weight: .semibold, design: .rounded))
-                        .tracking(-side * 0.008).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.47)
-                        .frame(width: side * 0.65, height: side * 0.24)
-                        .transaction { $0.animation = nil }
-                        .accessibilityLabel(session.elapsed(tick.date) >= session.goal ? "超出时间" : "剩余时间")
-                        .accessibilityValue(session.timer(tick.date))
-                        .accessibilityAddTraits(.updatesFrequently)
-                }
-                if session.resting {
-                    Text("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")")
-                        .font(.system(size: max(11, side * 0.04), weight: .medium))
-                        .foregroundStyle(.primary)
-                } else {
-                    HStack(spacing: side * 0.016) {
-                        Text("第 \(session.round) 轮")
-                            .font(.system(size: max(11, side * 0.039), weight: .medium))
-                            .foregroundStyle(.secondary).padding(.trailing, 4)
-                        ForEach(0..<4) { i in
-                            Circle().fill(
-                                i < count ? color : i == count ? Color.clear : .secondary.opacity(0.2)
-                            )
-                            .overlay { if i == count { Circle().stroke(color, lineWidth: 1.5) } }
-                            .frame(width: side * 0.021, height: side * 0.021)
-                        }
+                    VStack(spacing: side * 0.03) {
+                        Text(verbatim: session.timer(tick.date))
+                            .font(.system(size: side * 0.212, weight: .semibold, design: .rounded))
+                            .tracking(-side * 0.008).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.47)
+                            .frame(width: side * 0.65, height: side * 0.24)
+                            .transaction { $0.animation = nil }
+                            .accessibilityLabel(session.elapsed(tick.date) >= session.goal ? "超出时间" : "剩余时间")
+                            .accessibilityValue(session.timer(tick.date))
+                            .accessibilityAddTraits(.updatesFrequently)
+                        roundLabel(at: tick.date)
                     }
                 }
             }
         }
         .frame(width: side, height: side)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func roundLabel(at date: Date) -> some View {
+        if session.resting {
+            Text("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")")
+                .font(.system(size: max(11, side * 0.04), weight: .medium))
+                .foregroundStyle(.primary)
+        } else {
+            let progress = session.roundProgress(at: date)
+            HStack(spacing: side * 0.016) {
+                Text("第 \(session.round) 轮")
+                    .font(.system(size: max(11, side * 0.039), weight: .medium))
+                    .foregroundStyle(.secondary).padding(.trailing, 4)
+                ForEach(0..<4) { i in
+                    let active = i == progress.inCycle && progress.total == session.completed
+                    Circle().fill(
+                        i < progress.inCycle ? color : active ? Color.clear : .secondary.opacity(0.2)
+                    )
+                    .overlay { if active { Circle().stroke(color, lineWidth: 1.5) } }
+                    .frame(width: side * 0.021, height: side * 0.021)
+                }
+            }
+        }
     }
 }
 
@@ -204,9 +211,17 @@ private struct SessionActions: View {
     @Binding var model: Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appearsActive) private var appearsActive
     let compact: Bool
     let start: () -> Void
+    let finishSession: (UUID) -> Void
     private var live: Session { model.live }
+    private var primaryTint: Color {
+        live.resting || scheme == .dark ? model.accent : .tomatoInk
+    }
+    // The system removes the prominent glass tint in inactive windows.
+    private var primaryLabel: Color { appearsActive ? .white : .primary }
+
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: compact ? 8 : 16) {
@@ -214,7 +229,9 @@ private struct SessionActions: View {
                     Button(action: start) {
                         Label("开始专注", systemImage: "play.fill").frame(minWidth: 142)
                     }
-                    .buttonStyle(.glassProminent).disabled(model.title.isEmpty)
+                    .buttonStyle(.glassProminent)
+                    .tint(primaryTint)
+                    .disabled(model.title.isEmpty)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("startFocus")
                 } else if live.resting || live.phase == .retry {
@@ -226,8 +243,10 @@ private struct SessionActions: View {
                             systemImage: live.resting ? "play.fill" : "arrow.clockwise"
                         )
                         .frame(minWidth: compact ? 100 : 146)
+                        .foregroundStyle(primaryLabel)
                     }
                     .buttonStyle(.glassProminent)
+                    .tint(primaryTint)
                     .accessibilityIdentifier("continueSession")
                     finish
                 } else {
@@ -244,8 +263,10 @@ private struct SessionActions: View {
                                 .frame(width: 16)
                         }
                         .frame(minWidth: compact ? 48 : 90)
+                        .foregroundStyle(primaryLabel)
                     }
                     .buttonStyle(.glassProminent)
+                    .tint(primaryTint)
                     .accessibilityIdentifier("pauseResume")
                     #if os(macOS)
                     .keyboardShortcut(.space, modifiers: [])
@@ -253,7 +274,12 @@ private struct SessionActions: View {
                     Button {
                         model.live.takeBreak()
                     } label: {
-                        Label("休息", systemImage: "cup.and.saucer.fill")
+                        Label {
+                            Text("休息").foregroundStyle(Color.primary)
+                        } icon: {
+                            Image(systemName: "cup.and.saucer.fill")
+                                .foregroundStyle(scheme == .dark ? Color.mint : .tea)
+                        }
                     }
                     .buttonStyle(.glass)
                     .accessibilityIdentifier("takeBreak")
@@ -264,14 +290,16 @@ private struct SessionActions: View {
             .controlSize(compact ? .large : .extraLarge)
             .font(.system(size: compact ? 15 : 17, weight: .semibold))
             .lineLimit(1).minimumScaleFactor(0.77)
-            .tint(live.resting || scheme == .dark ? model.accent : Color.tomatoInk)
+            // Clear Home's accent so only the prominent action tints its glass.
+            .tint(nil)
         }
     }
     private var finish: some View {
-        Button {
-            model.endSession()
+        let id = live.id
+        return Button {
+            finishSession(id)
         } label: {
-            Label("结束", systemImage: "stop.fill")
+            Label("结束", systemImage: "stop.fill").foregroundStyle(Color.primary)
         }
         .buttonStyle(.glass)
         .accessibilityLabel("结束 Session")
@@ -282,6 +310,7 @@ private struct SessionActions: View {
 struct Focus: View {
     @Binding var model: Model
     let hasSidebar: Bool
+    let finishSession: (UUID) -> Void
     @State private var editingDuration = false
     @State private var discardCandidate: Session?
     private var discardPrompt: Binding<Bool> {
@@ -327,7 +356,8 @@ struct Focus: View {
     }
 
     private func summary(at date: Date) -> String {
-        let focus = live.settled.sum(.work) + (live.inRound ? live.elapsed(date) : 0)
+        let totals = live.focusTotals(at: date)
+        let focus = Double(totals.seconds)
         if live.resting {
             let actual = live.elapsed(date)
             let note = actual >= live.goal ? "等待你继续" : "到点后继续记录休息时间"
@@ -336,7 +366,7 @@ struct Focus: View {
         if live.phase == .retry {
             return focus < 1 ? "可在当前 Session 重新开始本轮" : "已保留本次专注 \(clockString(focus))"
         }
-        return "本次专注 \(clockString(focus))  ·  完整番茄 \(live.completed) 个"
+        return "本次专注 \(clockString(focus))  ·  完整番茄 \(totals.completed) 个"
     }
 
     var body: some View {
@@ -385,8 +415,8 @@ struct Focus: View {
                             .padding(.horizontal, 18)
                             .frame(height: 42)
                     }
-                    SessionActions(model: $model, compact: tight, start: start)
-                        .frame(minHeight: 50).padding(.horizontal, 12)
+                    SessionActions(model: $model, compact: tight, start: start, finishSession: finishSession)
+                        .frame(minHeight: 50).padding(.horizontal, tight ? 6 : 12)
                     Group {
                         if !live.idle {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -397,7 +427,7 @@ struct Focus: View {
                                 model.tab = .stats
                             } label: {
                                 HStack {
-                                    Text("今日已记录  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
+                                    Text("今日专注  \(duration(model.todayTotals(at: .now).seconds))")
                                     Image(systemName: "chevron.right").imageScale(.small)
                                 }
                             }.buttonStyle(.plain)

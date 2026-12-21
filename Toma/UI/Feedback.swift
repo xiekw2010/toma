@@ -1,0 +1,225 @@
+import SwiftUI
+
+/// Only the view that receives a local finish opens this editor. History can
+/// also open it directly, without giving an unrated entry a default mood.
+struct FeedbackEditor: View {
+    let entryID: UUID
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var noteFocused: Bool
+    #if os(iOS)
+    @State private var size = PresentationDetent.height(460)
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    #endif
+
+    private var entry: Entry? { store.model.entries.first { $0.id == entryID } }
+    private var feedback: SessionFeedback { store.model.feedback[entryID] ?? SessionFeedback() }
+    private var note: Binding<String> {
+        Binding(get: { feedback.note }, set: { text in
+            store.editFeedback(for: entryID, typing: true) { $0.note = text }
+        })
+    }
+
+    private func close() {
+        store.flushFeedback()
+        dismiss()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if let entry {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("这次专注得怎么样？")
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 6) {
+                            ForEach(FocusMood.allCases, id: \.self) { mood in
+                                MoodOption(mood: mood, selected: feedback.mood == mood) {
+                                    store.editFeedback(for: entryID) { value in
+                                        value.mood = value.mood == mood ? nil : mood
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(verbatim: entry.name)
+                                .font(.headline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("有效专注 \(duration(entry.seconds))  ·  \(entry.completed) 个完整番茄")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        editor
+                        if let warning = store.model.storageWarning {
+                            Text(warning).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .tint(scheme == .dark ? Color.tomato : .tomatoInk)
+        .onChange(of: entry != nil, initial: true) { _, exists in
+            if !exists { dismiss() }
+        }
+        .onChange(of: phase) { if phase != .active { store.flushFeedback() } }
+        .onDisappear { store.flushFeedback() }
+        #if os(macOS)
+        .frame(width: 442, height: 464)
+        .background(.regularMaterial)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            store.flushFeedback()
+        }
+        .onExitCommand(perform: close)
+        #else
+        .presentationBackground(.regularMaterial)
+        .modifier(FeedbackPresentation(isPad: isPad, size: $size))
+        .onChange(of: noteFocused) { if noteFocused && !isPad { size = .large } }
+        #endif
+    }
+
+    private var header: some View {
+        ZStack {
+            HStack {
+                #if os(iOS)
+                Button("关闭", systemImage: "xmark", action: close)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .tint(.primary)
+                    .accessibilityIdentifier("feedbackClose")
+                #endif
+                Spacer()
+                Button("完成", action: close)
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .accessibilityIdentifier("feedbackDone")
+            }
+            if store.model.storageWarning == nil {
+                Label {
+                    Text("Session 已保存")
+                } icon: {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                }
+                .foregroundStyle(.secondary)
+                .font(.subheadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 80)
+                .allowsHitTesting(false)
+            }
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 3)
+    }
+
+    private var editor: some View {
+        TextEditor(text: note)
+            .focused($noteFocused)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .accessibilityLabel("反馈笔记")
+            .accessibilityIdentifier("feedbackNote")
+            .overlay(alignment: .topLeading) {
+                if feedback.note.isEmpty {
+                    Text("有什么收获，或是什么让你分心了？")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        #if os(macOS)
+                        // NSTextView starts at the top. Leave room for its insertion point.
+                        .padding(.leading, 2)
+                        #else
+                        .padding(.top, 7)
+                        #endif
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(10)
+            #if os(macOS)
+            .frame(height: 120)
+            #else
+            .frame(height: isPad || size == .large ? 140 : 84)
+            #endif
+            .background(.quaternary.opacity(0.52), in: .rect(cornerRadius: 17))
+    }
+}
+
+#if os(iOS)
+// A centered iPad form can itself have compact width. Giving it the phone's
+// shorter detent hides the note field even when the window has space for it.
+private struct FeedbackPresentation: ViewModifier {
+    let isPad: Bool
+    @Binding var size: PresentationDetent
+
+    func body(content: Content) -> some View {
+        if isPad {
+            content.presentationSizing(.form)
+        } else {
+            content
+                .presentationDragIndicator(.visible)
+                .presentationDetents([.height(460), .large], selection: $size)
+        }
+    }
+}
+#endif
+
+private struct MoodOption: View {
+    let mood: FocusMood
+    let selected: Bool
+    let choose: () -> Void
+
+    @State private var reactions = 0
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button {
+            if !selected { reactions += 1 }
+            choose()
+        } label: {
+            VStack(spacing: 1) {
+                MoodFace(mood: mood, play: selected ? reactions : 0)
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 112)
+                Text(mood.title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(selected ? (scheme == .dark ? Color.tomato : .tomatoInk) : Color.secondary)
+            }
+            .padding(.horizontal, 5)
+            .padding(.top, 3)
+            .padding(.bottom, 11)
+            .frame(maxWidth: .infinity)
+            .background(selected ? Color.tomato.opacity(0.12) : Color.clear, in: .rect(cornerRadius: 22))
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.tomatoInk)
+                        .font(.system(size: 16, weight: .semibold))
+                        .padding(6)
+                }
+            }
+            .contentShape(.rect(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(mood.title)
+        .accessibilityIdentifier("feedback-\(mood.rawValue)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: reactions)
+    }
+}

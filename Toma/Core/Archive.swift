@@ -21,8 +21,35 @@ struct Versioned<Value: Codable & Equatable & Sendable>: Codable, Equatable, Sen
     func newer(_ other: Self) -> Self { revision < other.revision ? other : self }
 }
 
-/// Only user data crosses devices. A nil completed value is an end marker
-/// for a discarded/empty Session. It prevents a stale device from reopening it.
+/// Version 1 stored these as Versioned<Entry?>. A nil value alone means
+/// "ended empty", which must still yield to a real finish on another device.
+private struct FinishedSession: Codable, Equatable, Sendable {
+    let value: Entry?
+    let revision: Revision
+    var deleted: Bool?
+
+    func merged(with other: Self) -> Self {
+        // An explicit deletion wins even against a later offline finish.
+        if (deleted == true) != (other.deleted == true) { return deleted == true ? self : other }
+        if (value == nil) != (other.value == nil) { return value == nil ? other : self }
+        return revision < other.revision ? other : self
+    }
+}
+
+/// Clearing a field advances its revision too, so an older offline edit
+/// cannot bring it back. A change to the other field is independent.
+private struct FeedbackRecord: Codable, Equatable, Sendable {
+    var mood = Versioned<FocusMood?>(value: nil, revision: .initial)
+    var note = Versioned(value: "", revision: .initial)
+
+    var value: SessionFeedback { SessionFeedback(mood: mood.value, note: note.value) }
+
+    func merged(with other: Self) -> Self {
+        Self(mood: mood.newer(other.mood), note: note.newer(other.note))
+    }
+}
+
+/// Only user data crosses devices.
 struct Archive: Codable, Equatable, Sendable {
     private(set) var version = 1
     // The latest start owns the slot, even after it ends. Pauses and other
@@ -32,13 +59,25 @@ struct Archive: Codable, Equatable, Sendable {
     // An absent value is valid for snapshots written before this field existed.
     private var lastSessionEdit: Revision?
     private(set) var active: Versioned<Session>?
-    private(set) var finished: [String: Versioned<Entry?>] = [:]
+    private var finished: [String: FinishedSession] = [:]
+    // Absent in v1 and v2. Use the same UUID keys as finished.
+    private var feedbackRecords: [String: FeedbackRecord]?
     private(set) var minutes = Versioned(value: 25, revision: .initial)
     private(set) var remind = Versioned(value: true, revision: .initial)
     var history: [Entry] {
         finished.values.compactMap(\.value).sorted {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date
         }
+    }
+
+    var feedback: [UUID: SessionFeedback] {
+        var result: [UUID: SessionFeedback] = [:]
+        for (key, record) in feedbackRecords ?? [:] {
+            if let id = finished[key]?.value?.id, record.value != SessionFeedback() {
+                result[id] = record.value
+            }
+        }
+        return result
     }
 
     mutating func update(from old: Model, to new: Model, now: Date = .now) {
@@ -56,20 +95,64 @@ struct Archive: Codable, Equatable, Sendable {
         }
         if !old.live.idle && old.live.id != new.live.id {
             let entry = new.saved.flatMap { $0.id == old.live.id ? $0 : nil }
-            finished[old.live.id.uuidString] = Versioned(value: entry, revision: revision)
+            finished[old.live.id.uuidString] = FinishedSession(value: entry, revision: revision)
         }
         active = new.live.idle ? nil : Versioned(value: new.live, revision: revision)
     }
 
+    /// Two offline devices can finish the same session. The automatic default
+    /// outranks an empty field but never an explicit choice or a cleared mood.
+    mutating func seedFeedback(for id: UUID) -> SessionFeedback? {
+        let key = id.uuidString
+        guard finished[key]?.value != nil, feedbackRecords?[key] == nil else { return nil }
+        let seed = Revision(date: Revision.initial.date, tie: "default")
+        let record = FeedbackRecord(mood: Versioned(value: .neutral, revision: seed))
+        store(record, for: key)
+        return record.value
+    }
+
+    private mutating func store(_ record: FeedbackRecord, for key: String) {
+        version = 3
+        if feedbackRecords == nil { feedbackRecords = [:] }
+        feedbackRecords?[key] = record
+    }
+
+    mutating func setFeedback(_ value: SessionFeedback, for id: UUID, now: Date = .now) -> Bool {
+        let key = id.uuidString
+        guard finished[key]?.value != nil else { return false }
+        var record = feedbackRecords?[key] ?? FeedbackRecord()
+        guard record.value != value else { return false }
+        if record.mood.value != value.mood {
+            record.mood = Versioned(value: value.mood, revision: record.mood.revision.next(now))
+        }
+        if record.note.value != value.note {
+            record.note = Versioned(value: value.note, revision: record.note.revision.next(now))
+        }
+        store(record, for: key)
+        return true
+    }
+
+    mutating func deleteEntry(_ entry: Entry, now: Date = .now) -> Bool {
+        let key = entry.id.uuidString
+        guard let record = finished[key], record.value == entry else { return false }
+        // Old clients must not rewrite the archive without the deletion flag.
+        version = max(version, 2)
+        finished[key] = FinishedSession(value: nil, revision: record.revision.next(now), deleted: true)
+        feedbackRecords?[key] = nil
+        if feedbackRecords?.isEmpty == true { feedbackRecords = nil }
+        return true
+    }
+
     func merged(with other: Archive) -> Archive {
         var combined = self
+        combined.version = max(version, other.version)
         combined.minutes = minutes.newer(other.minutes)
         combined.remind = remind.newer(other.remind)
-        combined.finished.merge(other.finished) { a, b in
-            // If two devices end the same task, never replace a real record with an empty one.
-            if (a.value == nil) != (b.value == nil) { return a.value == nil ? b : a }
-            return a.newer(b)
-        }
+        combined.finished.merge(other.finished) { $0.merged(with: $1) }
+        var records = feedbackRecords ?? [:]
+        records.merge(other.feedbackRecords ?? [:]) { $0.merged(with: $1) }
+        records = records.filter { combined.finished[$0.key]?.value != nil }
+        combined.feedbackRecords = records.isEmpty ? nil : records
         combined.slot = max(slot, other.slot)
         combined.lastSessionEdit = [lastSessionEdit, other.lastSessionEdit].compactMap { $0 }.max()
         combined.active = [self, other]
@@ -83,9 +166,17 @@ struct Archive: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard version == 1, (1...180).contains(minutes.value),
-              finished.allSatisfy({ $0.value.value == nil || $0.value.value?.id.uuidString == $0.key })
-        else { throw StoreError.unreadable }
+        guard (1...3).contains(version), (1...180).contains(minutes.value) else { throw StoreError.unreadable }
+        for (key, record) in finished {
+            guard UUID(uuidString: key)?.uuidString == key,
+                  record.value == nil || record.value?.id.uuidString == key,
+                  record.deleted == nil || (version >= 2 && record.deleted == true && record.value == nil)
+            else { throw StoreError.unreadable }
+        }
+        if let feedbackRecords {
+            guard version >= 3, feedbackRecords.keys.allSatisfy({ finished[$0]?.value != nil })
+            else { throw StoreError.unreadable }
+        }
         if let live = active?.value {
             guard !live.idle, !live.name.isEmpty, finished[live.id.uuidString] == nil,
                   (1...180).contains(live.target), live.restMinutes == 5 || live.restMinutes == 15
@@ -94,13 +185,15 @@ struct Archive: Codable, Equatable, Sendable {
     }
 }
 
-enum StoreError: Error { case unreadable, accountChanged, notSignedIn, noCloud }
+enum StoreError: Error { case unreadable, accountChanged, notSignedIn, noCloud, entryChanged }
 
 struct DeviceFile: Codable, Equatable, Sendable {
     var archive = Archive()
     var cloudEnabled = true
     // CloudKit's opaque user record name is only used to keep accounts isolated.
     var owner: String?
+    var soundEnabled: Bool?
+    var showFeedback: Bool?
 }
 
 struct DiskStore: Sendable {

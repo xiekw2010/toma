@@ -21,6 +21,7 @@ struct TomaApp: App {
 
     private var content: some View {
         Home(model: store.binding)
+            .environmentObject(store)
             .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
                 store.accountChanged()
             }
@@ -34,8 +35,21 @@ struct TomaApp: App {
                 // The timer remains in the menu bar after the last window closes.
                 store.setForeground(true)
             }
+        WindowGroup("Session 反馈", id: "feedback", for: UUID.self) { $entryID in
+            if let entryID {
+                FeedbackEditor(entryID: entryID)
+                    .environmentObject(store)
+            }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
         MenuBarExtra {
             Tray(model: store.binding)
+                .environmentObject(store)
         } label: {
             TrayLabel(live: store.model.live)
         }.menuBarExtraStyle(.menu)

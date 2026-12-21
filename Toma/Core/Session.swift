@@ -44,6 +44,18 @@ extension Array where Element == Span {
     }
 }
 
+/// Display-only totals. An open Session can contribute without writing an Entry.
+nonisolated struct FocusTotals: Equatable {
+    var seconds = 0
+    var completed = 0
+    var sessions = 0
+
+    static func + (lhs: Self, rhs: Self) -> Self {
+        Self(seconds: lhs.seconds + rhs.seconds, completed: lhs.completed + rhs.completed,
+             sessions: lhs.sessions + rhs.sessions)
+    }
+}
+
 nonisolated struct Entry: Identifiable, Equatable, Codable, Sendable {
     let id: UUID
     let name: String
@@ -53,6 +65,7 @@ nonisolated struct Entry: Identifiable, Equatable, Codable, Sendable {
     let closed: Date?
 
     var seconds: Int { Int(spans.sum(.work)) }
+    var totals: FocusTotals { FocusTotals(seconds: seconds, completed: completed, sessions: 1) }
     var end: Date { closed ?? date.addingTimeInterval(spans.sum()) }
 
     init(id: UUID = UUID(), name: String, date: Date, spans: [Span], completed: Int, closed: Date? = nil) {
@@ -116,6 +129,23 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
 
     func elapsed(_ date: Date) -> TimeInterval {
         current.sum(.work) + (ticking ? max(0, date.timeIntervalSince(anchor)) : 0)
+    }
+
+    func focusTotals(at date: Date) -> FocusTotals {
+        // During a break elapsed() measures the break itself. Only add work
+        // from the open round, rounding once just as Entry.seconds does.
+        let seconds = Int(settled.sum(.work) + (inRound ? elapsed(date) : 0))
+        guard seconds > 0 else { return FocusTotals() }
+        return FocusTotals(seconds: seconds, completed: roundProgress(at: date).total, sessions: 1)
+    }
+
+    /// A reached goal counts immediately, but remains reversible until the
+    /// round closes. Keep all four dots filled until the next cycle starts.
+    func roundProgress(at date: Date) -> (total: Int, inCycle: Int) {
+        let reached = inRound && elapsed(date) >= goal ? 1 : 0
+        let total = completed + reached
+        let inCycle = resting && restMinutes == 15 ? 4 : completed % 4 + reached
+        return (total, inCycle)
     }
 
     func timer(_ date: Date) -> String {

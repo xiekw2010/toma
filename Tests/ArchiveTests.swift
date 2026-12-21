@@ -130,6 +130,161 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(merged.merged(with: finished), merged)
     }
 
+    func testExplicitDeletionSurvivesOldTimerAndLaterOfflineFinish() throws {
+        let live = started("private-title")
+        let original = edited(live, after: 90) { $0.endSession(at: $1) }
+        let late = edited(live, after: 600) { $0.endSession(at: $1) }
+        let entry = try XCTUnwrap(original.history.first)
+        var deleted = original
+        XCTAssertFalse(deleted.deleteEntry(try XCTUnwrap(late.history.first)))
+        XCTAssertEqual(deleted, original)
+        XCTAssertTrue(deleted.deleteEntry(entry, now: zero))
+        XCTAssertFalse(deleted.deleteEntry(entry))
+        XCTAssertEqual(deleted.version, 2)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(deleted), as: UTF8.self).contains(entry.name))
+        let restored = try PrivateCloud.unpack(PrivateCloud.pack(deleted))
+        XCTAssertEqual(restored, deleted)
+        for stale in [live, original, late] {
+            let merged = stale.merged(with: restored)
+            XCTAssertEqual(merged, restored.merged(with: stale))
+            XCTAssertEqual(merged.merged(with: stale), merged)
+            XCTAssertTrue(merged.history.isEmpty)
+            XCTAssertNil(merged.active)
+            try merged.validate()
+        }
+    }
+
+    func testLegacyHistoryAndConcurrentDeletionsKeepOtherSessions() throws {
+        let first = edited(started("同名"), after: 60) { $0.endSession(at: $1) }
+        let second = edited(started("同名", after: 70), after: 180) { $0.endSession(at: $1) }
+        let live = started("同名", after: 200)
+        let original = first.merged(with: second).merged(with: live)
+        // A v1 reader sees its original key/value layout until the first deletion.
+        struct Legacy: Decodable { let finished: [String: Versioned<Entry?>] }
+        let bytes = try PropertyListEncoder().encode(original)
+        let legacy = try PropertyListDecoder().decode(Legacy.self, from: bytes)
+        XCTAssertEqual(legacy.finished.count, 2)
+        var phone = try PropertyListDecoder().decode(Archive.self, from: bytes)
+        XCTAssertEqual(phone.version, 1)
+        var mac = phone
+        XCTAssertTrue(phone.deleteEntry(try XCTUnwrap(first.history.first)))
+        XCTAssertEqual(phone.history, second.history)
+        XCTAssertEqual(phone.active, live.active)
+        XCTAssertEqual(phone.slot, live.slot)
+        XCTAssertTrue(mac.deleteEntry(try XCTUnwrap(second.history.first)))
+        let merged = mac.merged(with: phone)
+        XCTAssertTrue(merged.history.isEmpty)
+        XCTAssertEqual(merged.active, live.active)
+        XCTAssertEqual(merged, phone.merged(with: mac))
+        XCTAssertEqual(merged, merged.merged(with: original))
+        try merged.validate()
+    }
+
+    func testLegacyArchivesDoNotInventFeedbackOrOverwriteDevicePreferences() throws {
+        let first = edited(started("保留"), after: 60) { $0.endSession(at: $1) }
+        let second = edited(started("待删除", after: 70), after: 180) { $0.endSession(at: $1) }
+        var deleted = first.merged(with: second)
+        let id = try XCTUnwrap(first.history.first?.id)
+        let removed = try XCTUnwrap(second.history.first)
+        XCTAssertTrue(deleted.deleteEntry(removed))
+
+        for legacy in [first, deleted] {
+            let data = try PropertyListEncoder().encode(DeviceFile(archive: legacy))
+            let file = try PropertyListDecoder().decode(DeviceFile.self, from: data)
+            XCTAssertNil(file.soundEnabled)
+            XCTAssertNil(file.showFeedback)
+            var archive = file.archive
+            XCTAssertTrue(archive.feedback.isEmpty)
+            XCTAssertFalse(archive.setFeedback(SessionFeedback(), for: id))
+            XCTAssertFalse(archive.setFeedback(SessionFeedback(note: "已删除"), for: removed.id))
+            XCTAssertEqual(archive, legacy)
+            let value = SessionFeedback(note: "只写笔记")
+            XCTAssertTrue(archive.setFeedback(value, for: id, now: zero))
+            XCTAssertEqual(archive.version, 3)
+            let restored = try PrivateCloud.unpack(PrivateCloud.pack(archive))
+            XCTAssertEqual(restored, archive)
+            var model = Model()
+            model.showFeedback = false
+            model.soundEnabled = false
+            model.apply(restored)
+            XCTAssertEqual(model.feedback, [id: value])
+            XCTAssertEqual(model.entries, legacy.history)
+            XCTAssertFalse(model.showFeedback)
+            XCTAssertFalse(model.soundEnabled)
+        }
+    }
+
+    func testLaterOfflineFinishDoesNotReplaceAChoiceOrClearWithTheDefault() throws {
+        let live = started("写作")
+        var phone = edited(live, after: 60) { $0.endSession(at: $1) }
+        var mac = edited(live, after: 120) { $0.endSession(at: $1) }
+        let id = try XCTUnwrap(phone.history.first?.id)
+        XCTAssertEqual(phone.seedFeedback(for: id), SessionFeedback(mood: .neutral))
+        XCTAssertNotNil(mac.seedFeedback(for: id))
+        for choice in [SessionFeedback(mood: .focused), SessionFeedback()] {
+            XCTAssertTrue(phone.setFeedback(choice, for: id, now: zero.addingTimeInterval(75)))
+            XCTAssertNil(phone.seedFeedback(for: id))
+            let merged = phone.merged(with: mac)
+            XCTAssertEqual(merged, mac.merged(with: phone))
+            XCTAssertEqual(merged.feedback, phone.feedback)
+            XCTAssertEqual(merged.history, mac.history)
+        }
+    }
+
+    func testFeedbackFieldsMergeIndependentlyAndStayClearedAfterClockRollback() throws {
+        let live = started("写作")
+        var original = edited(live, after: 60) { $0.endSession(at: $1) }
+        let id = try XCTUnwrap(original.history.first?.id)
+        let initial = SessionFeedback(mood: .neutral, note: "草稿")
+        XCTAssertTrue(original.setFeedback(initial, for: id, now: zero))
+        var phone = original
+        var mac = original
+        XCTAssertFalse(phone.setFeedback(initial, for: id))
+        XCTAssertEqual(phone, original)
+        XCTAssertTrue(phone.setFeedback(SessionFeedback(mood: .focused, note: "草稿"),
+                                        for: id, now: zero.addingTimeInterval(10)))
+        XCTAssertTrue(mac.setFeedback(SessionFeedback(mood: .neutral, note: "定稿"),
+                                      for: id, now: zero.addingTimeInterval(20)))
+        let merged = mac.merged(with: phone)
+        XCTAssertEqual(merged, phone.merged(with: mac))
+        XCTAssertEqual(merged.feedback[id], SessionFeedback(mood: .focused, note: "定稿"))
+        let laterFinish = edited(live, after: 120) { $0.endSession(at: $1) }
+        XCTAssertEqual(merged.merged(with: laterFinish).feedback, merged.feedback)
+
+        var cleared = merged
+        XCTAssertTrue(cleared.setFeedback(SessionFeedback(note: "定稿"), for: id, now: zero))
+        XCTAssertEqual(cleared.merged(with: merged).feedback[id], SessionFeedback(note: "定稿"))
+        XCTAssertTrue(cleared.setFeedback(SessionFeedback(), for: id, now: zero))
+        let restored = try PrivateCloud.unpack(PrivateCloud.pack(cleared))
+        XCTAssertTrue(restored.feedback.isEmpty)
+        XCTAssertEqual(phone.merged(with: restored).merged(with: mac), restored)
+        XCTAssertEqual(restored.history, original.history)
+    }
+
+    func testDeletionRemovesFeedbackEvenWhenAnOfflineDeviceEditsItLater() throws {
+        let ended = edited(started("private-task"), after: 60) { $0.endSession(at: $1) }
+        let entry = try XCTUnwrap(ended.history.first)
+        var withNote = ended
+        let value = SessionFeedback(mood: .distracted, note: "private-note")
+        XCTAssertTrue(withNote.setFeedback(value, for: entry.id, now: zero.addingTimeInterval(120)))
+        // Either a v2 deletion from a device that hasn't seen feedback or
+        // a v3 deletion on this device must erase the entire record.
+        for var deleted in [ended, withNote] {
+            XCTAssertTrue(deleted.deleteEntry(entry, now: zero))
+            XCTAssertFalse(deleted.setFeedback(value, for: entry.id))
+            let merged = withNote.merged(with: deleted)
+            XCTAssertEqual(merged, deleted.merged(with: withNote))
+            XCTAssertEqual(merged.merged(with: withNote), merged)
+            XCTAssertEqual(merged.version, 3)
+            XCTAssertTrue(merged.history.isEmpty)
+            XCTAssertTrue(merged.feedback.isEmpty)
+            let json = String(decoding: try JSONEncoder().encode(merged), as: UTF8.self)
+            XCTAssertFalse(json.contains("private-"))
+            XCTAssertFalse(json.contains(FocusMood.distracted.rawValue))
+            try merged.validate()
+        }
+    }
+
     func testSettingsMergeSeparatelyFromActiveTimerAndBothDevicesHistory() throws {
         let first = edited(started("同名"), after: 90) { $0.endSession(at: $1) }
         let second = edited(started("同名", after: 100), after: 180) { $0.endSession(at: $1) }

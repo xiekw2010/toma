@@ -17,6 +17,7 @@ final class Store: ObservableObject {
     private var readable = true
     private var refresh: Task<Void, Never>?
     private var nextSync: Task<Void, Never>?
+    private var pendingNote: Task<Void, Never>?
     private var syncing = false
     private var requested = false
     private var generation = 0
@@ -71,29 +72,112 @@ final class Store: ObservableObject {
         }
         if service == nil { file.cloudEnabled = false }
         model.cloud = file.cloudEnabled
+        model.soundEnabled = file.soundEnabled ?? true
+        model.showFeedback = file.showFeedback ?? true
         model.syncState = !readable ? .damaged : model.cloud ? .connecting : .local
         model.apply(file.archive)
     }
 
+    /// Only the initiating window receives the presentation request. A synced
+    /// finish only updates history, and an empty Session has nothing to rate.
+    func finishSession(_ id: UUID, at date: Date = .now) -> Entry? {
+        guard !model.live.idle, model.live.id == id else { return nil }
+        var next = model
+        next.endSession(at: date)
+        replace(next, now: date)
+        return model.showFeedback && model.storageWarning == nil ? model.saved : nil
+    }
+
     func replace(_ new: Model, now: Date = .now) {
         let previous = model
-        model = new
-        guard previous.live != new.live || previous.minutes != new.minutes ||
-              previous.remind != new.remind || previous.cloud != new.cloud else { return }
+        let soundChanged = previous.soundEnabled != new.soundEnabled
+        let sharedChange = previous.live != new.live || previous.minutes != new.minutes ||
+            previous.remind != new.remind || previous.cloud != new.cloud
+        guard sharedChange || soundChanged || previous.showFeedback != new.showFeedback else {
+            model = new
+            return
+        }
         file.archive.update(from: previous, to: new, now: now)
+        var next = new
+        if new.showFeedback, !previous.live.idle, new.live.idle,
+           let entry = new.saved, entry.id == previous.live.id,
+           let initial = file.archive.seedFeedback(for: entry.id) {
+            // Save the default with the Session so closing the sheet/window
+            // (including a swipe or quitting the app) needs no submit action.
+            next.feedback[entry.id] = initial
+        }
+        model = next
         #if os(iOS)
         if new.live != previous.live { liveTimer?.reconcile(new.live) }
         #endif
         file.cloudEnabled = new.cloud
+        file.soundEnabled = new.soundEnabled
+        file.showFeedback = new.showFeedback
         if new.cloud != previous.cloud {
             resetSync()
             model.syncState = new.cloud ? .connecting : .local
         }
-        if new.live != previous.live || new.remind != previous.remind {
-            updateAlarm(ask: new.remind && (!previous.remind || (previous.live.idle && !new.live.idle)))
+        if new.live != previous.live || new.remind != previous.remind || soundChanged {
+            // A first local interaction can be a resume or break after handoff.
+            // Passive refresh and cloud merges never ask for authorization.
+            let startingTimer = new.live.ticking && previous.live.phase != new.live.phase
+            updateAlarm(ask: new.remind && (!previous.remind || startingTimer ||
+                                           (soundChanged && new.soundEnabled)))
         }
-        guard persist(), new.cloud else { return }
+        guard persist(), new.cloud, sharedChange else { return }
         if model.syncState == .current { model.syncState = .connecting }
+        requestSync()
+    }
+
+    /// Merge an individual field into the latest value, including edits that
+    /// arrived from another window or device while this editor was open.
+    func editFeedback(for id: UUID, typing: Bool = false, _ edit: (inout SessionFeedback) -> Void) {
+        var value = model.feedback[id] ?? SessionFeedback()
+        edit(&value)
+        guard file.archive.setFeedback(value, for: id) else { return }
+        model.feedback[id] = value == SessionFeedback() ? nil : value
+        pendingNote?.cancel()
+        if typing {
+            pendingNote = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                self?.flushFeedback()
+            }
+        } else {
+            saveFeedback()
+        }
+    }
+
+    func flushFeedback() {
+        guard pendingNote != nil else { return }
+        pendingNote?.cancel()
+        saveFeedback()
+    }
+
+    private func saveFeedback() {
+        pendingNote = nil
+        guard persist(), model.cloud else { return }
+        if model.syncState == .current { model.syncState = .connecting }
+        requestSync()
+    }
+
+    /// Match the exact record the user confirmed. Never infer deletions from
+    /// a shorter history in a stale window, or publish a failed disk write.
+    func deleteEntry(_ entry: Entry) throws {
+        guard readable else { throw StoreError.unreadable }
+        var updated = file
+        guard updated.archive.deleteEntry(entry) else {
+            if model.entries.contains(where: { $0.id == entry.id }) { throw StoreError.entryChanged }
+            return // Already deleted in another window.
+        }
+        try disk.save(updated)
+        file = updated
+        var next = model
+        next.apply(updated.archive)
+        next.storageWarning = nil
+        if next.syncState == .current || next.syncState == .damaged {
+            next.syncState = next.cloud ? .connecting : .local
+        }
+        model = next
         requestSync()
     }
 
@@ -111,14 +195,21 @@ final class Store: ObservableObject {
         }
     }
 
+    #if os(macOS)
+    func hasDesktopBanner(for deadline: Date) async -> Bool {
+        await reminders?.hasDesktopBanner(for: deadline) == true
+    }
+    #endif
+
     private func updateAlarm(ask: Bool) {
         reminders?.reconcile(deadline: model.live.deadline, resting: model.live.resting,
-                             enabled: model.remind, requestPermission: ask) { [weak self] note in
+                             enabled: model.remind, sound: model.soundEnabled, requestPermission: ask) { [weak self] note in
             if self?.model.notificationNote != note { self?.model.notificationNote = note }
         }
     }
 
     func setForeground(_ active: Bool) {
+        if !active { flushFeedback() }
         #if os(iOS)
         liveTimer?.setForeground(active, session: model.live)
         #endif
