@@ -1,0 +1,18 @@
+Toma.xcodeproj/project.pbxproj
+  h_a6ee745a7e76e8 594,666
+Toma/UI/Preferences.swift
+  h_a6ee745a7e76e8 102-109
+project.yml
+  h_a6ee745a7e76e8 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "fd0f5632571359db76ba93692c7ecb05f977be22",
+  "prompts": {},
+  "humans": {
+    "h_a6ee745a7e76e8": {
+      "author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
