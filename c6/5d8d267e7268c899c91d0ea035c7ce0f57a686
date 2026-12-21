@@ -1,0 +1,44 @@
+LiveActivity/Info.plist
+  h_a6ee745a7e76e8 1-11
+LiveActivity/TomaLiveActivity.swift
+  h_a6ee745a7e76e8 1-149
+README.md
+  h_a6ee745a7e76e8 15-16,23-24
+Shared/TimerAttributes.swift
+  h_a6ee745a7e76e8 1-19
+Tests/LiveTimerTests.swift
+  h_a6ee745a7e76e8 1-102
+Tests/SessionTests.swift
+  h_a6ee745a7e76e8 12-42
+Toma.xcodeproj/project.pbxproj
+  h_a6ee745a7e76e8 15-16,20,28-29,31,39-45,62-75,83,89,93,96-97,100,113,120-127,157,164-172,187,207-208,225,230,275-291,314-317,335,362-370,376,393,400,414-421,442,474,672-689,731-748,770-778
+Toma/Services/LiveTimer.swift
+  h_a6ee745a7e76e8 1-93
+Toma/Services/Store.swift
+  h_a6ee745a7e76e8 13-15,57-59,84-86,122-124,202-204
+Toma/UI/Focus.swift
+  h_a6ee745a7e76e8 115-116,120,141,143-149,156,160,168,205-206,212,238-246,267,284,321,324,349,395,400
+Toma/UI/History.swift
+  h_a6ee745a7e76e8 3-23,53-69,74-75,83-100,102-112,117-123,125-131,133-137,142,146,148,155,166-168,179-193,207,210-223,225-234,236-238,240,244-256,279-285,291,326-327
+Toma/UI/Home.swift
+  h_a6ee745a7e76e8 5,34,49,58-65,71-74,77-78,80,84,86,127-128,142,145,153,212,235,253,260
+Toma/UI/Preferences.swift
+  h_a6ee745a7e76e8 62-66
+Toma/UI/Statistics.swift
+  h_a6ee745a7e76e8 29-34,72-74,91,102-103,109-112,119,121-130,137,139,150,159,174-186
+Toma/UI/Tray.swift
+  h_a6ee745a7e76e8 58
+project.yml
+  h_a6ee745a7e76e8 31-36,42,54-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "c65d8d267e7268c899c91d0ea035c7ce0f57a686",
+  "prompts": {},
+  "humans": {
+    "h_a6ee745a7e76e8": {
+      "author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
