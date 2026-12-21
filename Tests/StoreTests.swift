@@ -146,6 +146,32 @@ final class StoreTests: XCTestCase {
     }
 
     @MainActor
+    func testAppearanceDefaultsToSystemAndPersistsWithoutChangingTheSession() throws {
+        let disk = freshDisk()
+        let store = Store(disk: disk)
+        XCTAssertEqual(store.model.appearance, .system)
+        XCTAssertNil(store.model.appearance.colorScheme)
+        _ = startSession(in: store)
+        let before = try disk.load().archive
+        for mode in [AppAppearance.dark, .light, .system] {
+            var next = store.model
+            next.appearance = mode
+            store.replace(next)
+            XCTAssertEqual(Store(disk: disk).model.appearance, mode)
+            XCTAssertEqual(try disk.load().archive, before)
+        }
+        var old = try disk.load()
+        old.appearance = nil
+        try disk.save(old)
+        XCTAssertEqual(Store(disk: disk).model.appearance, .system)
+        old.appearance = "unsupported"
+        try disk.save(old)
+        let restored = Store(disk: disk)
+        XCTAssertEqual(restored.model.appearance, .system)
+        XCTAssertEqual(restored.model.live, store.model.live)
+    }
+
+    @MainActor
     func testFeedbackSyncDoesNotPresentOnOtherDeviceOrSyncLocalPreferences() async throws {
         let service = TestCloud()
         let mac = Store(disk: freshDisk(), service: service)
@@ -153,6 +179,7 @@ final class StoreTests: XCTestCase {
         let phone = Store(disk: disk, service: service)
         var preferences = phone.model
         preferences.soundEnabled = false
+        preferences.appearance = .dark
         phone.replace(preferences)
         let id = startSession(in: mac)
         await mac.synchronize()
@@ -171,6 +198,7 @@ final class StoreTests: XCTestCase {
         phone.replace(preferences)
         let restarted = Store(disk: disk, service: service)
         XCTAssertFalse(restarted.model.soundEnabled)
+        XCTAssertEqual(restarted.model.appearance, .dark)
         XCTAssertFalse(restarted.model.showFeedback)
         restarted.editFeedback(for: id) { $0.mood = .focused }
         await restarted.synchronize()
@@ -178,6 +206,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(mac.model.feedback[id], SessionFeedback(mood: .focused, note: "明天继续"))
         XCTAssertTrue(mac.model.showFeedback)
         XCTAssertTrue(mac.model.soundEnabled)
+        XCTAssertEqual(mac.model.appearance, .system)
 
         mac.editFeedback(for: id, typing: true) { $0.note = "待保存" }
         try mac.deleteEntry(entry)

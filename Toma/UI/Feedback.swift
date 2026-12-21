@@ -105,6 +105,7 @@ struct FeedbackEditor: View {
         }
         .onExitCommand(perform: close)
         #else
+        .preferredColorScheme(store.model.appearance.colorScheme)
         .presentationBackground(.regularMaterial)
         .modifier(FeedbackPresentation(isPad: isPad, size: $size))
         .onChange(of: noteFocused) { if noteFocused && !isPad { size = .large } }

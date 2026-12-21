@@ -166,6 +166,7 @@ struct Home: View {
     var body: some View {
         #if os(iOS)
         HomeContent(model: windowModel, finishSession: finishSession)
+            .preferredColorScheme(model.appearance.colorScheme)
             .onChange(of: model.live.id) { controls.draft = "" }
             .sheet(item: $reflection) { entry in
                 FeedbackEditor(entryID: entry.id)

@@ -483,7 +483,12 @@ struct Focus: View {
             editingDuration = false
         }
         .onChange(of: live) { discardCandidate = nil }
-        .sheet(isPresented: $editingDuration) { DurationPicker(model: $model) }
+        .sheet(isPresented: $editingDuration) {
+            DurationPicker(model: $model)
+                #if os(iOS)
+                .preferredColorScheme(model.appearance.colorScheme)
+                #endif
+        }
         .confirmationDialog(
             "放弃第 \(live.round) 轮？", isPresented: discardPrompt,
             titleVisibility: .visible, presenting: discardCandidate

@@ -35,6 +35,15 @@ struct TomaApp: App {
         #if os(macOS)
         Window("Toma", id: "toma") { content }
             .defaultSize(width: 1018, height: 674)
+            .onChange(of: store.model.appearance, initial: true) {
+                // Clear the app override when following macOS. Clearing a per-window
+                // SwiftUI preference can leave the content in the previous scheme.
+                switch store.model.appearance {
+                case .light: NSApp.appearance = NSAppearance(named: .aqua)
+                case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+                case .system: NSApp.appearance = nil
+                }
+            }
             .onChange(of: phase, initial: true) {
                 // The timer remains in the menu bar after the last window closes.
                 store.setForeground(true)

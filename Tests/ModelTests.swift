@@ -144,8 +144,10 @@ final class ModelTests: XCTestCase {
 
         edit = second.project(shared)
         edit.cloud = false
+        edit.appearance = .light
         shared = try XCTUnwrap(second.accept(edit, over: shared))
         XCTAssertFalse(first.project(shared).cloud)
+        XCTAssertEqual(first.project(shared).appearance, .light)
         XCTAssertTrue(second.project(shared).showCloud)
         XCTAssertFalse(shared.showCloud)
 

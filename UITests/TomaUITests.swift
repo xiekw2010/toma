@@ -303,6 +303,41 @@ final class TomaUITests: XCTestCase {
         XCTAssertTrue(interval.firstMatch.waitForExistence(timeout: 5))
     }
 
+    #if os(iOS)
+    @MainActor
+    func testAppearanceSelectionSurvivesRelaunchAndReturnsToSystem() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        func openSettings() {
+            app.launch()
+            let tab = app.tabBars.buttons["设置"].firstMatch
+            press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: "设置").firstMatch)
+        }
+        let control = app.segmentedControls["appearancePreference"]
+        func check(_ title: String) {
+            let button = control.buttons[title]
+            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "外观-\(title)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        openSettings()
+        check("跟随系统")
+        press(control.buttons["浅色"])
+        check("浅色")
+        press(control.buttons["跟随系统"])
+        check("跟随系统")
+        press(control.buttons["深色"])
+        check("深色")
+        app.terminate()
+        openSettings()
+        check("深色")
+        press(control.buttons["跟随系统"])
+        check("跟随系统")
+    }
+    #endif
+
     #if os(macOS)
     @MainActor
     func testMenuBarCountdownAndSessionControls() async throws {

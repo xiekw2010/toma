@@ -78,6 +78,7 @@ final class Store: ObservableObject {
         model.cloud = file.cloudEnabled
         model.soundEnabled = file.soundEnabled ?? true
         model.showFeedback = file.showFeedback ?? true
+        model.appearance = file.appearance.flatMap(AppAppearance.init(rawValue:)) ?? .system
         model.syncState = !readable ? .damaged : model.cloud ? .connecting : .local
         model.apply(file.archive)
     }
@@ -97,7 +98,9 @@ final class Store: ObservableObject {
         let soundChanged = previous.soundEnabled != new.soundEnabled
         let sharedChange = previous.live != new.live || previous.minutes != new.minutes ||
             previous.remind != new.remind || previous.cloud != new.cloud
-        guard sharedChange || soundChanged || previous.showFeedback != new.showFeedback else {
+        let localChange = soundChanged || previous.showFeedback != new.showFeedback ||
+            previous.appearance != new.appearance
+        guard sharedChange || localChange else {
             model = new
             return
         }
@@ -117,6 +120,7 @@ final class Store: ObservableObject {
         file.cloudEnabled = new.cloud
         file.soundEnabled = new.soundEnabled
         file.showFeedback = new.showFeedback
+        file.appearance = new.appearance.rawValue
         if new.cloud != previous.cloud {
             resetSync()
             model.syncState = new.cloud ? .connecting : .local

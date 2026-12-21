@@ -194,6 +194,7 @@ struct DeviceFile: Codable, Equatable, Sendable {
     var owner: String?
     var soundEnabled: Bool?
     var showFeedback: Bool?
+    var appearance: String?
 }
 
 struct DiskStore: Sendable {

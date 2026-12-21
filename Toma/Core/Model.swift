@@ -1,5 +1,25 @@
 import SwiftUI
 
+enum AppAppearance: String, CaseIterable {
+    case light, dark, system
+
+    var title: String {
+        switch self {
+        case .light: "浅色"
+        case .dark: "深色"
+        case .system: "跟随系统"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
+}
+
 nonisolated enum FocusMood: String, CaseIterable, Codable, Sendable {
     case distracted, neutral, focused
 }
@@ -98,6 +118,7 @@ struct Model: Equatable {
     var remind = true
     var soundEnabled = true
     var showFeedback = true
+    var appearance: AppAppearance = .system
     var saved: Entry?
     var syncState: SyncState = .connecting
     var notificationNote: String?

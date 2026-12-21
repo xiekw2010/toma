@@ -47,6 +47,16 @@ struct Preferences: View {
                     .contentShape(.rect)
                 }.buttonStyle(.plain)
             }
+            Section("外观") {
+                Picker("外观", selection: $model.appearance) {
+                    ForEach(AppAppearance.allCases, id: \.self) { appearance in
+                        Text(appearance.title).tag(appearance)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("appearancePreference")
+            }
             Section {
                 Stepper(
                     value: Binding(
