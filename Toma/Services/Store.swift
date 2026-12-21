@@ -10,6 +10,9 @@ final class Store: ObservableObject {
     private let disk: DiskStore
     private let service: (any CloudService)?
     private let reminders: Reminders?
+    #if os(iOS)
+    private var liveTimer: LiveTimer?
+    #endif
     private var file = DeviceFile()
     private var readable = true
     private var refresh: Task<Void, Never>?
@@ -51,6 +54,9 @@ final class Store: ObservableObject {
         #endif
         self.init(disk: DiskStore(url: root.appendingPathComponent("sessions.plist")),
                   service: PrivateCloud(), reminders: Reminders())
+        #if os(iOS)
+        liveTimer = LiveTimer()
+        #endif
     }
 
     init(disk: DiskStore, service: (any CloudService)? = nil, reminders: Reminders? = nil) {
@@ -75,6 +81,9 @@ final class Store: ObservableObject {
         guard previous.live != new.live || previous.minutes != new.minutes ||
               previous.remind != new.remind || previous.cloud != new.cloud else { return }
         file.archive.update(from: previous, to: new, now: now)
+        #if os(iOS)
+        if new.live != previous.live { liveTimer?.reconcile(new.live) }
+        #endif
         file.cloudEnabled = new.cloud
         if new.cloud != previous.cloud {
             resetSync()
@@ -110,6 +119,9 @@ final class Store: ObservableObject {
     }
 
     func setForeground(_ active: Bool) {
+        #if os(iOS)
+        liveTimer?.setForeground(active, session: model.live)
+        #endif
         refresh?.cancel()
         if model.storageWarning != nil && readable { persist() }
         guard active else { return }
@@ -187,6 +199,9 @@ final class Store: ObservableObject {
             if file.archive != merged {
                 file.archive = merged
                 model.apply(merged)
+                #if os(iOS)
+                liveTimer?.reconcile(model.live)
+                #endif
                 updateAlarm(ask: false)
                 guard persist() else { return }
             }

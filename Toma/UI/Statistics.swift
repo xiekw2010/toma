@@ -26,6 +26,12 @@ struct Statistics: View {
     @State private var period: Period = .week
     @State private var offset = 0
     @State private var selected: Int?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var compact: Bool { sizeClass == .compact }
+    #else
+    private let compact = false
+    #endif
     private var calendar: Calendar {
         var c = Calendar.current
         c.firstWeekday = 2
@@ -63,6 +69,9 @@ struct Statistics: View {
         case .month: return first.formatted(.dateTime.year().month())
         case .week:
             let last = values.last?.date ?? first
+            if !calendar.isDate(first, equalTo: last, toGranularity: .year) {
+                return first.formatted(.dateTime.year().month().day()) + " – " + last.formatted(.dateTime.year().month().day())
+            }
             return first.formatted(.dateTime.month().day()) + " – " + last.formatted(.dateTime.month().day())
         }
     }
@@ -79,7 +88,7 @@ struct Statistics: View {
         }
         return Chart(bins) { point in
             BarMark(
-                x: .value("日期", point.id), y: .value("专注分钟", Double(point.seconds) / 60), width: .ratio(0.62)
+                x: .value("日期", String(point.id)), y: .value("专注分钟", Double(point.seconds) / 60), width: .ratio(0.62)
             )
             .foregroundStyle(Color.tomato.opacity(selected == nil || selected == point.id ? 1 : 0.28))
             .cornerRadius(period == .week ? 7 : 3)
@@ -90,33 +99,44 @@ struct Statistics: View {
         }
         .chartYAxis { AxisMarks(position: .trailing) }
         .chartXAxis {
-            AxisMarks(values: days) { value in
-                if let i = value.as(Int.self), bins.indices.contains(i) {
+            AxisMarks(values: days.map(String.init)) { value in
+                if let key = value.as(String.self), let i = Int(key), bins.indices.contains(i) {
                     AxisValueLabel { Text(tick(bins[i].date)) }
                 }
             }
         }
         .chartXSelection(
-            value: Binding(
-                get: { selected },
-                set: { index in
-                    guard let index, bins.indices.contains(index), !bins[index].entries.isEmpty else {
+            value: Binding<String?>(
+                get: { selected.map(String.init) },
+                set: { key in
+                    guard let key, let index = Int(key), bins.indices.contains(index), !bins[index].entries.isEmpty else {
                         selected = nil
                         return
                     }
                     selected = index
                 })
         )
-        .frame(height: 220)
+        .frame(height: compact ? 168 : 200)
     }
+
+    private func metric(_ label: String, icon: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Label(label, systemImage: icon).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Text(value).font(.headline.monospacedDigit()).multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
         let bins = buckets
         let focus = bins.first { $0.id == selected }
         let list = focus?.entries ?? bins.flatMap(\.entries)
         let total = list.reduce(0) { $0 + $1.seconds }
         let days = elapsedDays(in: focus)
+        let singleDay = focus != nil && period != .year
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 16) {
                 Picker("统计周期", selection: $period) {
                     ForEach(Period.allCases, id: \.self) { Text($0.rawValue) }
                 }
@@ -127,7 +147,7 @@ struct Statistics: View {
                         selected = nil
                     }
                     Spacer()
-                    Text(rangeTitle(bins)).font(.headline)
+                    Text(rangeTitle(bins)).font(.headline).multilineTextAlignment(.center)
                     Spacer()
                     Button("下一个周期", systemImage: "chevron.right") {
                         offset += 1
@@ -136,7 +156,7 @@ struct Statistics: View {
                     .disabled(offset == 0)
                 }
                 .buttonStyle(.glass).labelStyle(.iconOnly)
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("有效专注").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let focus {
@@ -151,25 +171,19 @@ struct Statistics: View {
                         .font(.system(size: 42, weight: .bold, design: .rounded))
                         .lineLimit(1).minimumScaleFactor(0.58)
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("分钟").font(.caption).foregroundStyle(.secondary)
-                    chart(bins)
-                }
-                Divider()
-                LabeledContent {
-                    Text("\(list.reduce(0) { $0+$1.completed }) 个").font(.headline)
-                } label: {
-                    Label("完整番茄", systemImage: "timer")
-                }
-                LabeledContent {
-                    Text("\(list.count) 次").font(.headline)
-                } label: {
-                    Label("Session 数量", systemImage: "list.bullet")
-                }
-                LabeledContent {
-                    Text(duration(total / (days > 1 ? days : max(list.count, 1)))).font(.headline)
-                } label: {
-                    Label(days > 1 ? "日均专注" : "平均每次专注", systemImage: "clock")
+                if list.isEmpty {
+                    ContentUnavailableView("该时段暂无专注记录", systemImage: "chart.bar")
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("分钟").font(.caption).foregroundStyle(.secondary)
+                        chart(bins)
+                    }
+                    Divider()
+                    metric("完整番茄", icon: "timer", value: "\(list.reduce(0) { $0 + $1.completed }) 个")
+                    metric("Session 数量", icon: "list.bullet", value: "\(list.count) 次")
+                    metric(singleDay ? "平均每次专注" : "日均专注", icon: "clock",
+                           value: duration(total / (singleDay ? list.count : days)))
                 }
             }
             .padding(24).frame(maxWidth: 780)

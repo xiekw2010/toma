@@ -1,5 +1,26 @@
 import SwiftUI
 
+/// Keep the short labels independent of localized date suffixes and 12-hour preferences.
+enum TimelineFormat {
+    static func day(_ date: Date, in calendar: Calendar) -> String {
+        String(calendar.component(.day, from: date))
+    }
+
+    static func clock(_ date: Date, in calendar: Calendar, seconds: Bool = false) -> String {
+        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let hhmm = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        return seconds ? hhmm + String(format: ":%02d", parts.second ?? 0) : hhmm
+    }
+
+    static func endLabel(for entry: Entry, in calendar: Calendar) -> String {
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: entry.date), to: calendar.startOfDay(for: entry.end)
+        ).day ?? 0
+        let prefix = days == 1 ? "次日 " : days > 1 ? "+\(days) 天 " : ""
+        return prefix + clock(entry.end, in: calendar, seconds: entry.end.timeIntervalSince(entry.date) < 60)
+    }
+}
+
 extension IntervalKind {
     fileprivate var color: Color {
         switch self {
@@ -29,10 +50,29 @@ private struct TimeStrip: View {
     }
 }
 
+private struct WeekButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.55))
+            #if os(iOS)
+            .frame(minWidth: 44, minHeight: 44)
+            #else
+            .frame(minWidth: 32, minHeight: 28)
+            #endif
+            .contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.55 : 1)
+    }
+}
+
 struct History: View {
     @Binding var model: Model
     @State private var day: Date = .now
     @Environment(\.calendar) private var calendar
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var weekSelection
 
     private var week: [Date] {
         let monday = -((calendar.component(.weekday, from: day) + 5) % 7)
@@ -40,51 +80,79 @@ struct History: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: monday + $0, to: start) }
     }
 
+    private var weekNavigation: some View {
+        HStack(spacing: 0) {
+            Button("上一周", systemImage: "chevron.left") { advance(-7) }
+                .labelStyle(.iconOnly)
+            Button("今天") { day = .now }
+            Button("下一周", systemImage: "chevron.right") { advance(7) }
+                .labelStyle(.iconOnly)
+                .disabled(week.contains(where: calendar.isDateInToday))
+        }
+        .buttonStyle(WeekButtonStyle())
+        .fixedSize()
+    }
+
+    private var datePicker: some View {
+        DatePicker("日期", selection: $day, in: ...Date.now, displayedComponents: .date)
+            .labelsHidden().datePickerStyle(.compact)
+    }
+
     private var dayPicker: some View {
-        VStack(spacing: 18) {
-            HStack {
-                DatePicker("日期", selection: $day, in: ...Date.now, displayedComponents: .date)
-                    .labelsHidden().datePickerStyle(.compact)
-                Spacer()
-                Button("上一周", systemImage: "chevron.left") { advance(-7) }
-                    .labelStyle(.iconOnly)
-                Button("今天") { day = .now }
-                Button("下一周", systemImage: "chevron.right") { advance(7) }
-                    .labelStyle(.iconOnly)
-                    .disabled(week.contains(where: calendar.isDateInToday))
+        VStack(spacing: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    datePicker.fixedSize()
+                    Spacer(minLength: 0)
+                    weekNavigation
+                }
+                VStack(spacing: 4) {
+                    datePicker
+                    weekNavigation
+                }
             }
-            .buttonStyle(.borderless)
             HStack(spacing: 0) {
                 ForEach(week, id: \.self) { date in
                     let selected = calendar.isDate(date, inSameDayAs: day)
-                    Button {
-                        day = date
-                    } label: {
-                        VStack(spacing: 5) {
-                            Text(date, format: .dateTime.weekday(.narrow)).font(.caption)
-                            Text(date, format: .dateTime.day())
-                                .font(.headline)
-                                .frame(width: 33, height: 33)
+                    Button { day = date } label: {
+                        VStack(spacing: 4) {
+                            Text(date, format: .dateTime.weekday(.narrow))
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                            Text(verbatim: TimelineFormat.day(date, in: calendar))
+                                .font(.headline.monospacedDigit())
                                 .foregroundStyle(selected ? Color.white : Color.primary)
-                                .background(selected ? Color.tomato : .clear, in: .circle)
+                                .frame(maxWidth: 36, minHeight: 36)
+                                .background {
+                                    if selected {
+                                        Circle().fill(Color.tomatoInk)
+                                            .matchedGeometryEffect(id: week.first ?? date, in: weekSelection)
+                                    }
+                                }
                         }
-                        .frame(maxWidth: .infinity).contentShape(.rect)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .disabled(date > .now)
                     .accessibilityLabel(date.formatted(.dateTime.month().day().weekday()))
+                    .accessibilityIdentifier("timelineWeekday-\(calendar.component(.weekday, from: date))")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: calendar.component(.weekday, from: day))
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     var body: some View {
         let entries = model.entries.filter { calendar.isDate($0.date, inSameDayAs: day) }
             .sorted { $0.date < $1.date }
         List {
-            Section { dayPicker }
+            Section { dayPicker.listRowSeparator(.hidden) }
             Section {
                 if entries.isEmpty {
                     ContentUnavailableView {
@@ -95,6 +163,9 @@ struct History: View {
                         Button(model.live.idle ? "去专注" : "回到计时器") { model.tab = .focus }
                             .buttonStyle(.glass)
                     }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 16)
+                    .listRowSeparator(.hidden)
                 }
                 ForEach(entries) { entry in
                     NavigationLink {
@@ -105,10 +176,21 @@ struct History: View {
                     }
                 }
             } header: {
-                HStack {
-                    Text("\(entries.count) 个 Session").accessibilityIdentifier("sessionCount")
-                    Spacer()
-                    Text("有效专注 \(duration(entries.reduce(0) { $0 + $1.seconds }))")
+                if !entries.isEmpty {
+                    let count = Text("\(entries.count) 个 Session").accessibilityIdentifier("sessionCount")
+                    let total = Text("有效专注 \(duration(entries.reduce(0) { $0 + $1.seconds }))")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            count.fixedSize()
+                            Spacer(minLength: 0)
+                            total.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            count
+                            total
+                        }
+                    }
+                    .textCase(nil)
                 }
             }
         }
@@ -122,30 +204,55 @@ struct History: View {
 
 private struct EntrySummary: View {
     let entry: Entry
+    @Environment(\.calendar) private var calendar
 
     var body: some View {
-        let minutes = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute()
-        let time = entry.end.timeIntervalSince(entry.date) < 60 ? minutes.second() : minutes
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.date, format: time)
-                Text(entry.end, format: time).foregroundStyle(.secondary)
+        let start = TimelineFormat.clock(
+            entry.date, in: calendar, seconds: entry.end.timeIntervalSince(entry.date) < 60)
+        let end = TimelineFormat.endLabel(for: entry, in: calendar)
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    title.fixedSize()
+                    Spacer(minLength: 0)
+                    value.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    value
+                }
             }
-            .font(.caption.monospacedDigit())
-            .fixedSize()
-            Capsule().fill(Color.tomato.opacity(0.77)).frame(width: 4, height: 39)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: entry.name).font(.headline).lineLimit(1)
-                TimeStrip(spans: entry.spans).frame(height: 5)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    Text(verbatim: "\(start) – \(end)").fixedSize()
+                    Spacer(minLength: 0)
+                    count.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "\(start) – \(end)")
+                    count
+                }
             }
-            VStack(alignment: .trailing, spacing: 5) {
-                Text(duration(entry.seconds)).font(.subheadline.weight(.semibold))
-                Text("\(entry.completed) 个完整番茄").foregroundStyle(.secondary).font(.caption)
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(.secondary)
+            TimeStrip(spans: entry.spans).frame(height: 4)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    private var title: some View {
+        Text(verbatim: entry.name).font(.headline).lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var value: some View {
+        Text(duration(entry.seconds)).font(.body.monospacedDigit().weight(.semibold))
+    }
+
+    private var count: some View {
+        Text("\(entry.completed) 个完整番茄")
     }
 }
 
@@ -169,15 +276,19 @@ private struct Segment: Identifiable {
         }
     }
 
-    var timeRange: String {
-        let clock = Date.FormatStyle.dateTime.hour(.twoDigits(amPM: .omitted)).minute().second()
-        let style = Calendar.current.isDate(start, inSameDayAs: end) ? clock : clock.month().day()
-        return start.formatted(style) + " – " + end.formatted(style)
+    func timeRange(in calendar: Calendar) -> String {
+        let crossesDay = !calendar.isDate(start, inSameDayAs: end)
+        func label(_ date: Date) -> String {
+            let prefix = crossesDay ? "\(calendar.component(.month, from: date))月\(TimelineFormat.day(date, in: calendar))日 " : ""
+            return prefix + TimelineFormat.clock(date, in: calendar, seconds: true)
+        }
+        return label(start) + " – " + label(end)
     }
 }
 
 private struct EntryDetails: View {
     let entry: Entry
+    @Environment(\.calendar) private var calendar
 
     private var segments: [Segment] {
         var cursor = entry.date
@@ -212,7 +323,8 @@ private struct EntryDetails: View {
                         Circle().fill(span.kind.color).frame(width: 9, height: 9)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(segment.label)
-                            Text(segment.timeRange).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                            Text(segment.timeRange(in: calendar)).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 4)
                         VStack(alignment: .trailing, spacing: 4) {

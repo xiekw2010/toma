@@ -12,11 +12,15 @@ Toma 是一个 macOS、iPhone 和 iPad 共用的番茄钟。用 SwiftUI、系统
 
 Mac 菜单栏可以查看进度、暂停或继续、增减本轮 5 分钟、休息、放弃本轮、结束、重复上次专注。关闭主窗口后菜单栏仍可用。
 
+iPhone 和 iPad 开始专注后可在锁屏查看实时活动，支持灵动岛的机型也会显示计时。首次出现系统询问时选择「允许」。实时活动独立于「到点提醒」，只显示状态、轮次、目标和计时，不显示任务名称。暂停冻结时间，放弃本轮后等待重新开始，结束 Session 时移除卡片。锁屏上的秒数刷新频率由系统决定。
+
 ## 开发
 
 需要 Xcode 26 和 macOS 26、iOS 26 或 iPadOS 26。直接打开 `Toma.xcodeproj`，选择共享的 Toma Scheme。工程已提交，日常构建无需安装 XcodeGen。如修改 `project.yml`，在项目根目录运行 `xcodegen generate` 重新生成。
 
 开发签名使用 Xcode 自动管理。应用标识为 `com.xiekw2010.toma`，私有容器为 `iCloud.com.xiekw2010.toma`。Debug 使用 Development 环境。不同团队需更换开发团队、应用标识和容器，并同步更新 entitlements 和 Cloud.swift。签名证书、密钥、描述文件和设备数据不属于仓库。
+
+仅 iOS 和 iPadOS 嵌入 `com.xiekw2010.toma.LiveActivity` 扩展。`Shared/TimerAttributes.swift` 定义最小计时数据。主应用按状态变化更新活动，系统按截止时间绘制计时与进度。未使用推送，其他设备上的操作要等本机同步后才会反映在锁屏上。
 
 ## 本地记录与同步
 

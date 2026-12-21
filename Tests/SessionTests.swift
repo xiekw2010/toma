@@ -9,6 +9,37 @@ final class SessionTests: XCTestCase {
         zero.addingTimeInterval(seconds)
     }
 
+    func testTimelineUsesNumericDaysAndZeroPaddedLocalTimes() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "zh_CN")
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 21, hour: 7, minute: 7, second: 22)))
+        let week = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: date) }
+        XCTAssertEqual(week.map { TimelineFormat.day($0, in: calendar) }, ["21","22","23","24","25","26","27"])
+        let entry = Entry(name: "看 app", date: date, spans: [Span(.work, 4718)], completed: 1)
+        XCTAssertEqual(TimelineFormat.clock(date, in: calendar), "07:07")
+        XCTAssertEqual(TimelineFormat.clock(date, in: calendar, seconds: true), "07:07:22")
+        XCTAssertEqual(TimelineFormat.endLabel(for: entry, in: calendar), "08:26")
+        XCTAssertEqual(duration(entry.seconds), "1 小时 18 分 38 秒")
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(TimelineFormat.clock(date, in: calendar), "23:07")
+    }
+
+    func testTimelinePreservesSecondsAndMarksMidnight() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US")
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 31, hour: 23, minute: 59, second: 57)))
+        let entry = Entry(name: "跨年", date: date, spans: [Span(.work, 8)], completed: 0)
+        XCTAssertEqual(TimelineFormat.clock(date, in: calendar, seconds: true), "23:59:57")
+        XCTAssertEqual(TimelineFormat.endLabel(for: entry, in: calendar), "次日 00:00:05")
+        XCTAssertEqual(TimelineFormat.day(entry.end, in: calendar), "1")
+        let long = Entry(name: "跨日", date: date, spans: [Span(.work, 305)], completed: 0)
+        XCTAssertEqual(TimelineFormat.endLabel(for: long, in: calendar), "次日 00:05")
+    }
+
     private func running(target: Int = 25) -> Session {
         Session(phase: .running, name: "  家庭学习  ", origin: zero, anchor: zero, target: target)
     }

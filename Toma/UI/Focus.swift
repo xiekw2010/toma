@@ -112,11 +112,12 @@ private struct Dial: View {
                 }
                 if session.resting {
                     Text("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")")
-                        .font(.system(size: side * 0.04, weight: .medium)).foregroundStyle(color)
+                        .font(.system(size: max(11, side * 0.04), weight: .medium))
+                        .foregroundStyle(.primary)
                 } else {
                     HStack(spacing: side * 0.016) {
                         Text("第 \(session.round) 轮")
-                            .font(.system(size: side * 0.039, weight: .medium))
+                            .font(.system(size: max(11, side * 0.039), weight: .medium))
                             .foregroundStyle(.secondary).padding(.trailing, 4)
                         ForEach(0..<4) { i in
                             Circle().fill(
@@ -137,17 +138,26 @@ private struct Dial: View {
 private struct DurationPicker: View {
     @Binding var model: Model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var minutes = 25
+
+    private func step(_ delta: Int) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            minutes = min(180, max(1, minutes + delta))
+        }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
                 HStack(alignment: .lastTextBaseline, spacing: 8) {
                     Text("\(minutes)").font(.system(size: 54, weight: .semibold, design: .rounded))
                         .monospacedDigit()
+                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(minutes)))
                     Text("分钟").foregroundStyle(.secondary)
                 }
                 HStack(spacing: 18) {
-                    Button("减少 5 分钟", systemImage: "minus") { minutes = max(1, minutes - 5) }
+                    Button("减少 5 分钟", systemImage: "minus") { step(-5) }
                         .disabled(minutes == 1)
                     Slider(
                         value: Binding(get: { Double(minutes) }, set: { minutes = Int($0) }), in: 1...180,
@@ -155,7 +165,7 @@ private struct DurationPicker: View {
                     )
                     .accessibilityLabel("专注时长")
                     .accessibilityValue("\(minutes) 分钟")
-                    Button("增加 5 分钟", systemImage: "plus") { minutes = min(180, minutes + 5) }
+                    Button("增加 5 分钟", systemImage: "plus") { step(5) }
                         .disabled(minutes == 180)
                 }
                 .labelStyle(.iconOnly)
@@ -192,12 +202,14 @@ private struct DurationPicker: View {
 
 private struct SessionActions: View {
     @Binding var model: Model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     let compact: Bool
     let start: () -> Void
     private var live: Session { model.live }
     var body: some View {
         GlassEffectContainer(spacing: 8) {
-            HStack(spacing: compact ? 9 : 16) {
+            HStack(spacing: compact ? 8 : 16) {
                 if live.idle {
                     Button(action: start) {
                         Label("开始专注", systemImage: "play.fill").frame(minWidth: 142)
@@ -223,8 +235,15 @@ private struct SessionActions: View {
                         model.live.pauseOrResume()
                     } label: {
                         let paused = live.phase == .paused
-                        Label(paused ? "继续" : "暂停", systemImage: paused ? "play.fill" : "pause.fill")
-                            .frame(minWidth: compact ? 48 : 90)
+                        Label {
+                            Text(paused ? "继续" : "暂停")
+                        } icon: {
+                            Image(systemName: paused ? "play.fill" : "pause.fill")
+                                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: paused)
+                                .frame(width: 16)
+                        }
+                        .frame(minWidth: compact ? 48 : 90)
                     }
                     .buttonStyle(.glassProminent)
                     .accessibilityIdentifier("pauseResume")
@@ -245,7 +264,7 @@ private struct SessionActions: View {
             .controlSize(compact ? .large : .extraLarge)
             .font(.system(size: compact ? 15 : 17, weight: .semibold))
             .lineLimit(1).minimumScaleFactor(0.77)
-            .tint(model.accent)
+            .tint(live.resting || scheme == .dark ? model.accent : Color.tomatoInk)
         }
     }
     private var finish: some View {
@@ -262,6 +281,7 @@ private struct SessionActions: View {
 
 struct Focus: View {
     @Binding var model: Model
+    let hasSidebar: Bool
     @State private var editingDuration = false
     @State private var discardCandidate: Session?
     private var discardPrompt: Binding<Bool> {
@@ -298,10 +318,10 @@ struct Focus: View {
                     case .retry: Image(systemName: "arrow.clockwise")
                     default: Circle().fill(color).frame(width: 7, height: 7)
                     }
-                    Text(live.status(view.date))
+                    Text(live.status(view.date)).foregroundStyle(.primary)
                 }
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(color)
+                .foregroundStyle(.primary)
             }
         }
     }
@@ -326,7 +346,7 @@ struct Focus: View {
             let size = min(
                 454, max(1, proxy.size.width - 34), max(190, proxy.size.height - (small ? 211 : 262)))
             ScrollView {
-                VStack(spacing: small ? 9 : 15) {
+                VStack(spacing: small ? 8 : 16) {
                     status.frame(height: 40)
                     if live.idle {
                         Button {
@@ -372,12 +392,12 @@ struct Focus: View {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 Text(summary(at: context.date)).monospacedDigit()
                             }
-                        } else if tight {
+                        } else if !hasSidebar {
                             Button {
                                 model.tab = .stats
                             } label: {
                                 HStack {
-                                    Text("今日专注  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
+                                    Text("今日已记录  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
                                     Image(systemName: "chevron.right").imageScale(.small)
                                 }
                             }.buttonStyle(.plain)

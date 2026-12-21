@@ -55,7 +55,7 @@ struct Tray: View {
                 .accessibilityIdentifier("trayStorageWarning")
             Divider()
         }
-        Text("今日专注  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
+        Text("今日已记录  \(duration(model.today.reduce(0) { $0+$1.seconds }))")
         Divider()
         Button("打开 Toma", systemImage: "macwindow") { open(.focus) }
         Divider()

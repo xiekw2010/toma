@@ -59,7 +59,11 @@ struct Preferences: View {
                             }
                         }), in: 1...180
                 ) {
-                    LabeledContent("专注时长", value: "\(model.minutes) 分钟")
+                    HStack {
+                        Text("专注时长")
+                        Spacer()
+                        Text("\(model.minutes) 分钟").monospacedDigit().foregroundStyle(.secondary)
+                    }
                 }
                 .accessibilityIdentifier("minutesPreference")
                 LabeledContent("短休息", value: "5 分钟")
