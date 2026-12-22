@@ -1,0 +1,14 @@
+Toma/UI/History.swift
+  h_a6ee745a7e76e8 393-399,404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "5ebc3f108d40ff78c4e937a61739b1c6cf1ba680",
+  "prompts": {},
+  "humans": {
+    "h_a6ee745a7e76e8": {
+      "author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
