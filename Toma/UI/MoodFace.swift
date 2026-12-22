@@ -4,9 +4,9 @@ import SwiftUI
 extension FocusMood {
     var title: String {
         switch self {
-        case .distracted: "分心"
-        case .neutral: "一般"
-        case .focused: "专注"
+        case .distracted: tr("分心", "Distracted")
+        case .neutral: tr("一般", "Neutral")
+        case .focused: tr("专注", "Focused")
         }
     }
 }

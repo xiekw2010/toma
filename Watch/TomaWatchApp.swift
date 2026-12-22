@@ -14,6 +14,7 @@ struct TomaWatchApp: App {
     var body: some Scene {
         WindowGroup {
             WatchHome(link: link)
+                .environment(\.locale, AppLanguage.current.locale)
                 .onChange(of: phase, initial: true) { link.setActive(phase == .active) }
         }
         .backgroundTask(.watchConnectivity) {

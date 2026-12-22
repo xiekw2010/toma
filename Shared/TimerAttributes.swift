@@ -1,7 +1,7 @@
 import ActivityKit
 import Foundation
 
-/// Only timing information crosses the lock screen boundary.
+/// Share timing and display language only. Names and reflections stay private.
 struct TimerAttributes: ActivityAttributes {
     let sessionID: UUID
 
@@ -15,5 +15,7 @@ struct TimerAttributes: ActivityAttributes {
         let reachedGoal: Bool
         let frozenTime: String?
         let frozenProgress: Double?
+        // Missing in cards created by versions before the language picker.
+        var language: String?
     }
 }

@@ -32,12 +32,24 @@ struct FeedbackEditor: View {
     @Environment(\.colorScheme) private var scheme
     @FocusState private var noteFocused: Bool
     #if os(iOS)
-    @State private var size = PresentationDetent.height(460)
+    @State private var size = PresentationDetent.height(520)
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     #endif
 
     private var entry: Entry? { store.model.entries.first { $0.id == entryID } }
     private var feedback: SessionFeedback { store.model.feedback[entryID] ?? SessionFeedback() }
+    private var notePrompt: String {
+        tr("有什么收获，或是什么让你分心了？", "What did you learn, or what distracted you?")
+    }
+    private func focusSummary(_ entry: Entry) -> String {
+        let time = duration(entry.seconds)
+        return tr("有效专注 \(time)", "Focus time \(time)") + "  ·  " + completedPomodoros(entry.completed)
+    }
+    private var goal: Binding<String> {
+        Binding(get: { feedback.goal }, set: { text in
+            store.editFeedback(for: entryID, typing: true) { $0.goal = String(text.prefix(120)) }
+        })
+    }
     private var note: Binding<String> {
         Binding(get: { feedback.note }, set: { text in
             store.editFeedback(for: entryID, typing: true) { $0.note = text }
@@ -55,7 +67,7 @@ struct FeedbackEditor: View {
             if let entry {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("这次专注得怎么样？")
+                        Text(tr("这次专注得怎么样？", "How focused were you?"))
                             .font(.title2.bold())
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
@@ -74,11 +86,16 @@ struct FeedbackEditor: View {
                             Text(verbatim: entry.name)
                                 .font(.headline)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text("有效专注 \(duration(entry.seconds))  ·  \(entry.completed) 个完整番茄")
+                            Text(focusSummary(entry))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        TextField(tr("本次目标（选填）", "Your goal (optional)"), text: goal)
+                            .accessibilityIdentifier("visitGoal")
+                            .textFieldStyle(.plain)
+                            .padding(11)
+                            .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
                         editor
                         if let warning = store.model.storageWarning {
                             Text(warning).font(.caption).foregroundStyle(.secondary)
@@ -98,7 +115,7 @@ struct FeedbackEditor: View {
         .onChange(of: phase) { if phase != .active { store.flushFeedback() } }
         .onDisappear { store.flushFeedback() }
         #if os(macOS)
-        .frame(width: 442, height: 464)
+        .frame(width: 442, height: 524)
         .background(.regularMaterial)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             store.flushFeedback()
@@ -116,7 +133,7 @@ struct FeedbackEditor: View {
         ZStack {
             HStack {
                 #if os(iOS)
-                Button("关闭", systemImage: "xmark", action: close)
+                Button(tr("关闭", "Close"), systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
@@ -124,7 +141,7 @@ struct FeedbackEditor: View {
                     .accessibilityIdentifier("feedbackClose")
                 #endif
                 Spacer()
-                Button("完成", action: close)
+                Button(tr("完成", "Done"), action: close)
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -132,7 +149,7 @@ struct FeedbackEditor: View {
             }
             if store.model.storageWarning == nil {
                 Label {
-                    Text("Session 已保存")
+                    Text(tr("专注记录已保存", "Focus entry saved"))
                 } icon: {
                     Image(systemName: "checkmark.circle").foregroundStyle(.green)
                 }
@@ -155,13 +172,13 @@ struct FeedbackEditor: View {
             .focused($noteFocused)
             .font(.body)
             .scrollContentBackground(.hidden)
-            .accessibilityLabel("个人总结")
-            .accessibilityHint("有什么收获，或是什么让你分心了？")
+            .accessibilityLabel(tr("专注回顾", "Reflection"))
+            .accessibilityHint(notePrompt)
             .accessibilityIdentifier("feedbackNote")
             .overlay(alignment: .topLeading) {
                 // An IME can display marked text before it updates the binding.
                 if !noteFocused && feedback.note.isEmpty {
-                    Text("有什么收获，或是什么让你分心了？")
+                    Text(notePrompt)
                         .font(.body)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
@@ -198,7 +215,7 @@ private struct FeedbackPresentation: ViewModifier {
         } else {
             content
                 .presentationDragIndicator(.visible)
-                .presentationDetents([.height(460), .large], selection: $size)
+                .presentationDetents([.height(520), .large], selection: $size)
         }
     }
 }
@@ -223,6 +240,7 @@ private struct MoodOption: View {
                     .frame(maxWidth: 112)
                 Text(mood.title)
                     .font(.body.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(selected ? (scheme == .dark ? Color.tomato : .tomatoInk) : Color.secondary)
             }
             .padding(.horizontal, 5)

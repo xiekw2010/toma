@@ -13,21 +13,41 @@ final class WatchCommands {
         let session: Session
         let minutes: Int
         let remind: Bool
+        let language: String
+        let shortcuts: [WatchShortcut]
     }
 
     init(store: Store) {
         self.store = store
     }
 
+    private func shortcuts(for model: Model) -> [WatchShortcut] {
+        guard model.live.idle else { return [] }
+        let items = model.library.filter { !$0.archived }
+        let labels = items.map { WatchSnapshot.boundedTitle($0.name, byteLimit: 256) }
+        let counts = Dictionary(labels.map { ($0, 1) }, uniquingKeysWith: +)
+        return items.enumerated().map { index, item in
+            let label = labels[index]
+            return WatchShortcut(id: item.id, name: label.isEmpty ? "…" : label, pinned: item.pinned,
+                                 lastUsed: counts[label] == 1 ? nil : item.lastUsed,
+                                 hasMore: index + 1 < items.count && items[index + 1].pinned == item.pinned)
+        }
+    }
+
     func snapshot() -> WatchSnapshot {
         let model = store.model
-        let timing = Timing(session: model.live, minutes: model.minutes, remind: model.remind)
+        let rows = shortcuts(for: model)
+        let timing = Timing(session: model.live, minutes: model.minutes, remind: model.remind,
+                            language: AppLanguage.preference.rawValue, shortcuts: rows)
         if previous != timing {
             revision = UUID()
             previous = timing
         }
+        let pinned = rows.prefix { $0.pinned }
+        let first = pinned.prefix(WatchShortcut.pageSize) + rows.dropFirst(pinned.count).prefix(WatchShortcut.pageSize)
         return WatchSnapshot(session: model.live, minutes: model.minutes, reminderEnabled: model.remind,
-                             revision: revision, timestamp: .now)
+                             revision: revision, timestamp: .now, shortcuts: first.isEmpty ? nil : Array(first),
+                             language: timing.language)
     }
 
     func respond(to request: WatchRequest, at date: Date = .now) -> WatchReply {
@@ -36,23 +56,32 @@ final class WatchCommands {
 
         // Never turn a duplicate Pause into Resume, or end a newer session
         // because an old confirmation dialog was still open.
-        let stale = WatchReply(snapshot: current, error: "计时状态已更新，请重试。")
+        let stale = WatchReply.failure(.stale, snapshot: current)
         guard request.revision == current.revision else { return stale }
+        if case .more(let cursor) = request.action {
+            guard let rows = previous?.shortcuts,
+                  let index = rows.firstIndex(where: { $0.id == cursor }), rows[index].hasMore else { return stale }
+            let page = rows.dropFirst(index + 1).prefix(WatchShortcut.pageSize).prefix { $0.pinned == rows[index].pinned }
+            return WatchReply(snapshot: current, error: nil, additional: Array(page))
+        }
         var next = store.model
         guard next.storageWarning == nil else {
-            return WatchReply(snapshot: current, error: "请先在 iPhone 上检查存储状态。")
+            return .failure(.storage, snapshot: current)
         }
         switch request.action {
         case .start(let name) where next.live.idle:
             let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else {
-                return WatchReply(snapshot: current, error: "请输入专注名称。")
+                return .failure(.missingTitle, snapshot: current)
             }
             guard title.utf8.count <= WatchSnapshot.titleByteLimit, title.count <= WatchSnapshot.titleLimit else {
-                return WatchReply(snapshot: current, error: "专注名称太长，请缩短。")
+                return .failure(.longTitle, snapshot: current)
             }
             next.draft = title
             next.startSession(at: date)
+        case .continueSession(let id) where next.live.idle:
+            guard previous?.shortcuts.contains(where: { $0.id == id }) == true else { return stale }
+            next.resumeSession(id, at: date)
         case .pause where next.live.phase == .running, .resume where next.live.phase == .paused:
             next.live.pauseOrResume(at: date)
         case .takeBreak where next.live.inRound:
@@ -65,8 +94,8 @@ final class WatchCommands {
             return stale
         }
         store.replace(next, now: date)
-        let error = store.model.storageWarning == nil ? nil : "更改未保存，请检查 iPhone 存储空间。"
-        return WatchReply(snapshot: snapshot(), error: error)
+        if store.model.storageWarning != nil { return .failure(.save, snapshot: snapshot()) }
+        return WatchReply(snapshot: snapshot(), error: nil)
     }
 }
 #endif

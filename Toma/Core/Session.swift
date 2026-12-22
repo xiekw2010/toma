@@ -7,15 +7,17 @@ nonisolated func clockString(_ seconds: Double) -> String {
 }
 
 nonisolated func duration(_ seconds: Int) -> String {
-    if seconds < 60 { return "\(seconds) 秒" }
+    let english = AppLanguage.current == .english
+    if seconds < 60 { return "\(seconds)" + (english ? "s" : " 秒") }
     var parts: [String] = []
-    if seconds >= 3600 { parts.append("\(seconds / 3600) 小时") }
-    if seconds % 3600 >= 60 { parts.append("\(seconds / 60 % 60) 分") }
-    if seconds % 60 != 0 { parts.append("\(seconds % 60) 秒") }
+    if seconds >= 3600 { parts.append("\(seconds / 3600)" + (english ? "h" : " 小时")) }
+    if seconds % 3600 >= 60 { parts.append("\(seconds / 60 % 60)" + (english ? "m" : " 分")) }
+    if seconds % 60 != 0 { parts.append("\(seconds % 60)" + (english ? "s" : " 秒")) }
     return parts.joined(separator: " ")
 }
 
 nonisolated enum IntervalKind: String, Codable, Sendable {
+    // Raw values are stable archive keys, independent of the display language.
     case work = "专注", pause = "暂停", rest = "休息", discarded = "已放弃"
 }
 
@@ -85,29 +87,44 @@ nonisolated struct FocusTotals: Equatable {
 
 nonisolated struct Entry: Identifiable, Equatable, Codable, Sendable {
     let id: UUID
-    let name: String
+    var name: String
+    // id remains the immutable timer/visit key used by the watch, the lock
+    // screen and feedback. Legacy visits implicitly own their own Session.
+    var parentID: UUID?
+    var sessionID: UUID { parentID ?? id }
     let date: Date
     let spans: [Span]
     let completed: Int
     let closed: Date?
 
-    var seconds: Int { Int(spans.sum(.work)) }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, date, spans, completed, closed, parentID
+    }
+    var displayedSeconds: Int? = nil
+    var seconds: Int { displayedSeconds ?? Int(spans.sum(.work)) }
+    var lastGoal: Int? {
+        guard let goal = spans.last(where: { $0.kind == .work })?.goal, (60...10800).contains(goal) else { return nil }
+        return Int(goal / 60)
+    }
+    var lastRound: Int { spans.compactMap(\.round).max() ?? 1 }
     var totals: FocusTotals { FocusTotals(seconds: seconds, completed: completed, sessions: 1) }
     var end: Date { closed ?? date.addingTimeInterval(spans.sum()) }
 
-    init(id: UUID = UUID(), name: String, date: Date, spans: [Span], completed: Int, closed: Date? = nil) {
+    init(id: UUID = UUID(), name: String, date: Date, spans: [Span], completed: Int, closed: Date? = nil, parentID: UUID? = nil) {
         self.id = id
         self.name = name
         self.date = date
         self.spans = spans
         self.completed = completed
         self.closed = closed
+        self.parentID = parentID
     }
 
     init(from decoder: Decoder) throws {
         let data = try decoder.container(keyedBy: CodingKeys.self)
         id = try data.decode(UUID.self, forKey: .id)
         name = try data.decode(String.self, forKey: .name)
+        parentID = try data.decodeIfPresent(UUID.self, forKey: .parentID)
         date = try data.decode(Date.self, forKey: .date)
         closed = try data.decodeIfPresent(Date.self, forKey: .closed)
         spans = try data.decode([Span].self, forKey: .spans)
@@ -121,7 +138,11 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
     enum Phase: String, Codable, Sendable { case idle, running, paused, resting, retry }
 
     let id: UUID
-    let name: String
+    var name: String
+    // id remains the immutable timer/visit key used by the watch, the lock
+    // screen and feedback. Legacy visits implicitly own their own Session.
+    var parentID: UUID?
+    var sessionID: UUID { parentID ?? id }
     let origin: Date
     private(set) var phase: Phase
     private(set) var anchor: Date
@@ -133,6 +154,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
     }
     // The reminder can move by five minutes without changing the unit already in use.
     private(set) var roundGoal: TimeInterval
+    private(set) var configuredMinutes: Int?
     private(set) var restMinutes = 5
     private(set) var completed = 0
     private(set) var round = 1
@@ -147,14 +169,19 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         origin: Date = .now,
         anchor: Date? = nil,
         target: Int = 25,
-        id: UUID? = nil
+        id: UUID? = nil,
+        parentID: UUID? = nil,
+        startingRound: Int = 1
     ) {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let active = phase != .idle && !title.isEmpty
+        self.parentID = active ? parentID : nil
+        self.round = active ? max(1, startingRound) : 1
         self.phase = active ? phase : .idle
         self.name = active ? title : ""
         self.target = min(180, max(1, target))
         self.roundGoal = Double(self.target) * 60
+        self.configuredMinutes = active ? self.target : nil
         // The idle state is identical on all devices.
         self.origin = active ? origin : Date(timeIntervalSince1970: 0)
         self.anchor = active ? max(origin, anchor ?? origin) : self.origin
@@ -165,6 +192,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         let data = try decoder.container(keyedBy: CodingKeys.self)
         id = try data.decode(UUID.self, forKey: .id)
         name = try data.decode(String.self, forKey: .name)
+        parentID = try data.decodeIfPresent(UUID.self, forKey: .parentID)
         origin = try data.decode(Date.self, forKey: .origin)
         phase = try data.decode(Phase.self, forKey: .phase)
         anchor = try data.decode(Date.self, forKey: .anchor)
@@ -174,6 +202,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         settled = try data.decode([Span].self, forKey: .settled)
         current = try data.decode([Span].self, forKey: .current)
         completed = try settled.recountedTomatoes() ?? data.decode(Int.self, forKey: .completed)
+        configuredMinutes = try data.decodeIfPresent(Int.self, forKey: .configuredMinutes)
         let initial = try data.decodeIfPresent(TimeInterval.self, forKey: .roundGoal)
             ?? current.first(where: { $0.kind == .work })?.goal
         roundGoal = initial.flatMap { (60...10_800).contains($0) ? $0 : nil } ?? Double(target) * 60
@@ -214,11 +243,14 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
 
     func status(_ date: Date) -> String {
         switch phase {
-        case .idle: return "准备专注"
-        case .running: return elapsed(date) >= goal ? "已达目标 · 继续专注" : "专注中"
-        case .paused: return "已暂停"
-        case .resting: return restMinutes == 15 ? "长休息" : "短休息"
-        case .retry: return "本轮已放弃"
+        case .idle: return tr("准备专注", "Ready to focus")
+        case .running:
+            return elapsed(date) >= goal
+                ? tr("已达目标 · 继续专注", "Goal reached · Still focusing")
+                : tr("专注中", "Focusing")
+        case .paused: return tr("已暂停", "Paused")
+        case .resting: return restMinutes == 15 ? tr("长休息", "Long break") : tr("短休息", "Short break")
+        case .retry: return tr("本轮已放弃", "Round discarded")
         }
     }
 
@@ -259,7 +291,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         if inRound { closeRound(at: date) } else { settleWait(at: date) }
         defer { self = Session(target: target) }
         guard settled.sum(.work) >= 1 else { return nil }
-        return Entry(id: id, name: name, date: origin, spans: settled, completed: completed, closed: anchor)
+        return Entry(id: id, name: name, date: origin, spans: settled, completed: completed, closed: anchor, parentID: parentID)
     }
 
     // Never move the anchor back if the wall clock is adjusted on another device.

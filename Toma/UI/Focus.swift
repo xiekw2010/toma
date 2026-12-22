@@ -106,7 +106,8 @@ private struct Dial: View {
                             .lineLimit(1).minimumScaleFactor(0.47)
                             .frame(width: side * 0.65, height: side * 0.24)
                             .transaction { $0.animation = nil }
-                            .accessibilityLabel(session.elapsed(tick.date) >= session.goal ? "超出时间" : "剩余时间")
+                            .accessibilityLabel(session.elapsed(tick.date) >= session.goal
+                                ? tr("超出时间", "Overtime") : tr("剩余时间", "Time remaining"))
                             .accessibilityValue(session.timer(tick.date))
                             .accessibilityAddTraits(.updatesFrequently)
                         roundLabel(at: tick.date)
@@ -120,13 +121,16 @@ private struct Dial: View {
 
     @ViewBuilder private func roundLabel(at date: Date) -> some View {
         if session.resting {
-            Text("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")")
+            Text(tr("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")",
+                    "After round \(session.round) · \(session.restMinutes) min\(remind ? " alert" : "")"))
                 .font(.system(size: max(11, side * 0.04), weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .frame(maxWidth: side * 0.65)
                 .foregroundStyle(.primary)
         } else {
             let progress = session.roundProgress(at: date)
             HStack(spacing: side * 0.016) {
-                Text("第 \(session.round) 轮")
+                Text(tr("第 \(session.round) 轮", "Round \(session.round)"))
                     .font(.system(size: max(11, side * 0.039), weight: .medium))
                     .foregroundStyle(.secondary).padding(.trailing, 4)
                 ForEach(0..<4) { i in
@@ -161,18 +165,18 @@ private struct DurationPicker: View {
                     Text("\(minutes)").font(.system(size: 54, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(reduceMotion ? .identity : .numericText(value: Double(minutes)))
-                    Text("分钟").foregroundStyle(.secondary)
+                    Text(tr("分钟", "min")).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 18) {
-                    Button("减少 5 分钟", systemImage: "minus") { step(-5) }
+                    Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") { step(-5) }
                         .disabled(minutes == 1)
                     Slider(
                         value: Binding(get: { Double(minutes) }, set: { minutes = Int($0) }), in: 1...180,
                         step: 1
                     )
-                    .accessibilityLabel("专注时长")
-                    .accessibilityValue("\(minutes) 分钟")
-                    Button("增加 5 分钟", systemImage: "plus") { step(5) }
+                    .accessibilityLabel(tr("专注时长", "Focus Duration"))
+                    .accessibilityValue(tr("\(minutes) 分钟", minutes == 1 ? "1 minute" : "\(minutes) minutes"))
+                    Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") { step(5) }
                         .disabled(minutes == 180)
                 }
                 .labelStyle(.iconOnly)
@@ -180,14 +184,14 @@ private struct DurationPicker: View {
                 .controlSize(.large)
             }
             .padding(28)
-            .navigationTitle("专注时长")
+            .navigationTitle(tr("专注时长", "Focus Duration"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("取消", "Cancel"), role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
+                    Button(tr("完成", "Done")) {
                         guard model.live.idle else {
                             dismiss()
                             return
@@ -227,7 +231,7 @@ private struct SessionActions: View {
             HStack(spacing: compact ? 8 : 16) {
                 if live.idle {
                     Button(action: start) {
-                        Label("开始专注", systemImage: "play.fill").frame(minWidth: 142)
+                        Label(tr("开始专注", "Start Focus"), systemImage: "play.fill").frame(minWidth: 142)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(primaryTint)
@@ -239,7 +243,7 @@ private struct SessionActions: View {
                         model.continueSession()
                     } label: {
                         Label(
-                            live.resting ? "继续 Session" : "重新开始本轮",
+                            live.resting ? tr("继续专注", "Resume Focus") : tr("重新开始本轮", "Restart Round"),
                             systemImage: live.resting ? "play.fill" : "arrow.clockwise"
                         )
                         .frame(minWidth: compact ? 100 : 146)
@@ -255,7 +259,7 @@ private struct SessionActions: View {
                     } label: {
                         let paused = live.phase == .paused
                         Label {
-                            Text(paused ? "继续" : "暂停")
+                            Text(paused ? tr("继续", "Resume") : tr("暂停", "Pause"))
                         } icon: {
                             Image(systemName: paused ? "play.fill" : "pause.fill")
                                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
@@ -275,13 +279,14 @@ private struct SessionActions: View {
                         model.live.takeBreak()
                     } label: {
                         Label {
-                            Text("休息").foregroundStyle(Color.primary)
+                            Text(tr("休息", "Break")).foregroundStyle(Color.primary)
                         } icon: {
                             Image(systemName: "cup.and.saucer.fill")
                                 .foregroundStyle(scheme == .dark ? Color.mint : .tea)
                         }
                     }
                     .buttonStyle(.glass)
+                    .accessibilityLabel(tr("休息", "Take a Break"))
                     .accessibilityIdentifier("takeBreak")
                     finish
                 }
@@ -299,10 +304,10 @@ private struct SessionActions: View {
         return Button {
             finishSession(id)
         } label: {
-            Label("结束", systemImage: "stop.fill").foregroundStyle(Color.primary)
+            Label(tr("结束", "End"), systemImage: "stop.fill").foregroundStyle(Color.primary)
         }
         .buttonStyle(.glass)
-        .accessibilityLabel("结束 Session")
+        .accessibilityLabel(tr("结束专注", "End Session"))
         .accessibilityIdentifier("finishSession")
     }
 }
@@ -313,6 +318,16 @@ struct Focus: View {
     let finishSession: (UUID) -> Void
     @State private var editingDuration = false
     @State private var discardCandidate: Session?
+    @State private var choosingMatch = false
+
+    private var matches: [SessionItem] {
+        guard !model.title.isEmpty else { return [] }
+        return model.library.filter { $0.name.localizedCaseInsensitiveContains(model.title) }
+            .sorted { $0.lastUsed > $1.lastUsed }
+    }
+    private var exactMatch: Bool {
+        matches.contains { $0.name.localizedCaseInsensitiveCompare(model.title) == .orderedSame }
+    }
     private var discardPrompt: Binding<Bool> {
         Binding(
             get: { discardCandidate != nil },
@@ -329,7 +344,7 @@ struct Focus: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "clock")
-                    Text("专注时长 · \(model.minutes) 分钟")
+                    Text(tr("专注时长 · \(model.minutes) 分钟", "Focus Duration · \(model.minutes) min"))
                     Image(systemName: "chevron.down").imageScale(.small)
                 }
                 .font(.subheadline.weight(.medium))
@@ -357,16 +372,22 @@ struct Focus: View {
 
     private func summary(at date: Date) -> String {
         let totals = live.focusTotals(at: date)
-        let focus = Double(totals.seconds)
+        let focus = clockString(Double(totals.seconds))
         if live.resting {
             let actual = live.elapsed(date)
-            let note = actual >= live.goal ? "等待你继续" : "到点后继续记录休息时间"
-            return "已休息 \(clockString(actual))  ·  \(note)"
+            let time = clockString(actual)
+            if actual >= live.goal {
+                return tr("已休息 \(time)  ·  等待你继续", "Break \(time)  ·  Resume when ready")
+            }
+            return tr("已休息 \(time)  ·  到点后继续记录休息时间", "Break \(time)  ·  Timer keeps running past zero")
         }
         if live.phase == .retry {
-            return focus < 1 ? "可在当前 Session 重新开始本轮" : "已保留本次专注 \(clockString(focus))"
+            return totals.seconds < 1
+                ? tr("可在当前事项中重新开始本轮", "Restart this round when you’re ready")
+                : tr("已保留本次专注 \(focus)", "Kept \(focus) of focus time")
         }
-        return "本次专注 \(clockString(focus))  ·  完整番茄 \(totals.completed) 个"
+        let count = totals.completed
+        return tr("本次专注 \(focus)  ·  完整番茄 \(count) 个", "Focus time \(focus)  ·  \(completedPomodoros(count))")
     }
 
     var body: some View {
@@ -384,12 +405,12 @@ struct Focus: View {
                         } label: {
                             Dial(session: live, side: size, color: model.accent, remind: model.remind)
                         }
-                        .buttonStyle(.plain).accessibilityHint("调整专注时长")
+                        .buttonStyle(.plain).accessibilityHint(tr("调整专注时长", "Adjust the focus duration"))
                     } else {
                         Dial(session: live, side: size, color: model.accent, remind: model.remind)
                     }
                     if live.idle {
-                        TextField("这次想专注做什么？", text: $model.draft)
+                        TextField(tr("这次想专注做什么？", "What will you focus on?"), text: $model.draft)
                             .onChange(of: model.draft) {
                                 if model.draft.count > 60 { model.draft = String(model.draft.prefix(60)) }
                             }
@@ -397,7 +418,7 @@ struct Focus: View {
                             .font(.title3.weight(.medium))
                             .multilineTextAlignment(.center)
                             .focused($focused).submitLabel(.go)
-                            .onSubmit(start).accessibilityLabel("专注名称，必填")
+                            .onSubmit(start).accessibilityLabel(tr("事项名称，必填", "Session name, required"))
                             .accessibilityIdentifier("focusName")
                             .padding(.horizontal, 18)
                             .frame(maxWidth: 330, minHeight: 48)
@@ -408,6 +429,21 @@ struct Focus: View {
                                     lineWidth: focused ? 1.6 : 0.6)
                             }
                             .padding(.horizontal, 18)
+                        if let item = matches.first {
+                            Button {
+                                focused = false
+                                choosingMatch = true
+                            } label: {
+                                HStack {
+                                    Image(systemName: "arrow.up.right")
+                                    Text(verbatim: item.name).lineLimit(1)
+                                    Spacer()
+                                    Text(tr("继续专注", "Resume Focus")).font(.subheadline).fixedSize()
+                                }.frame(maxWidth: 300)
+                            }
+                            .buttonStyle(.glass)
+                            .accessibilityIdentifier("sessionSuggestions")
+                        }
                     } else {
                         Text(verbatim: live.name)
                             .font(.system(size: tight ? 21 : 24, weight: .semibold))
@@ -427,7 +463,8 @@ struct Focus: View {
                                 model.tab = .stats
                             } label: {
                                 HStack {
-                                    Text("今日专注  \(duration(model.todayTotals(at: .now).seconds))")
+                                    let time = duration(model.todayTotals(at: .now).seconds)
+                                    Text(tr("今日专注  \(time)", "Focus today  \(time)"))
                                     Image(systemName: "chevron.right").imageScale(.small)
                                 }
                             }.buttonStyle(.plain)
@@ -453,7 +490,7 @@ struct Focus: View {
                 ).ignoresSafeArea()
             }
         }
-        .navigationTitle("专注")
+        .navigationTitle(tr("专注", "Focus"))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -461,12 +498,18 @@ struct Focus: View {
             ToolbarItem(placement: .primaryAction) {
                 if live.inRound {
                     Menu {
-                        Button("减少 5 分钟", systemImage: "minus") { model.adjust(-5) }.disabled(live.target <= 5)
-                        Button("增加 5 分钟", systemImage: "plus") { model.adjust(5) }.disabled(live.target > 175)
+                        Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") {
+                            model.adjust(-5)
+                        }.disabled(live.target <= 5)
+                        Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") {
+                            model.adjust(5)
+                        }.disabled(live.target > 175)
                         Divider()
-                        Button("放弃本轮", systemImage: "trash", role: .destructive) { discardCandidate = live }
+                        Button(tr("放弃本轮", "Discard Round"), systemImage: "trash", role: .destructive) {
+                            discardCandidate = live
+                        }
                     } label: {
-                        Label("本轮操作", systemImage: "ellipsis")
+                        Label(tr("本轮操作", "Round Options"), systemImage: "ellipsis")
                     }
                     .accessibilityIdentifier("roundOptions")
                 }
@@ -474,15 +517,60 @@ struct Focus: View {
             #if os(iOS)
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("完成") { focused = false }
+                Button(tr("完成", "Done")) { focused = false }
             }
             #endif
         }
         .onChange(of: live.id) {
             // A Session may have started on another device while a sheet was open.
             editingDuration = false
+            choosingMatch = false
         }
         .onChange(of: live) { discardCandidate = nil }
+        .sheet(isPresented: $choosingMatch) {
+            NavigationStack {
+                List {
+                    ForEach(matches) { item in
+                        Button {
+                            guard model.live.idle else { return }
+                            choosingMatch = false
+                            model.resumeSession(item.id)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label(item.name, systemImage: item.archived ? "archivebox" : "play.fill")
+                                    .font(.headline)
+                                let date = item.lastUsed.formatted(
+                                    Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppLanguage.current.locale))
+                                let time = duration(item.seconds)
+                                Text(tr("\(date) · 累计 \(time)", "\(date) · \(time) total"))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                if let note = item.entries.lazy.compactMap({ model.feedback[$0.id]?.summaryPreview }).first {
+                                    Text(verbatim: note).lineLimit(2).foregroundStyle(.secondary)
+                                }
+                                if item.archived {
+                                    Text(tr("将恢复并继续", "Resuming will unarchive this session.")).font(.caption)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(.rect)
+                        }.buttonStyle(.plain)
+                    }
+                    Button(tr("新建「\(model.title)」", "Create “\(model.title)”"), systemImage: "plus") {
+                        choosingMatch = false
+                        model.startSession()
+                    }.accessibilityIdentifier("createSeparateSession")
+                }
+                .navigationTitle(tr("继续专注", "Resume Focus"))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(tr("取消", "Cancel")) { choosingMatch = false }
+                    }
+                }
+                #if os(macOS)
+                .frame(width: 410, height: 360)
+                #endif
+            }
+        }
         .sheet(isPresented: $editingDuration) {
             DurationPicker(model: $model)
                 #if os(iOS)
@@ -490,13 +578,16 @@ struct Focus: View {
                 #endif
         }
         .confirmationDialog(
-            "放弃第 \(live.round) 轮？", isPresented: discardPrompt,
+            tr("放弃第 \(live.round) 轮？", "Discard round \(live.round)?"), isPresented: discardPrompt,
             titleVisibility: .visible, presenting: discardCandidate
         ) { expected in
-            Button("放弃本轮", role: .destructive) { model.discardRound(ifUnchanged: expected) }
-            Button("取消", role: .cancel) { discardCandidate = nil }
+            Button(tr("放弃本轮", "Discard Round"), role: .destructive) {
+                model.discardRound(ifUnchanged: expected)
+            }
+            Button(tr("取消", "Cancel"), role: .cancel) { discardCandidate = nil }
         } message: { _ in
-            Text("本轮时间将清零，当前 Session 和之前的番茄都会保留。")
+            Text(tr("本轮时间将清零，当前事项和之前的番茄都会保留。",
+                    "This resets the round. Your session and earlier pomodoros are kept."))
         }
     }
     private func start() {
@@ -505,6 +596,6 @@ struct Focus: View {
             return
         }
         focused = false
-        model.startSession()
+        if exactMatch { choosingMatch = true } else { model.startSession() }
     }
 }

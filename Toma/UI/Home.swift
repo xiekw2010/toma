@@ -8,18 +8,33 @@ extension Color {
 
 enum Page: String, CaseIterable, Identifiable {
     case focus = "专注"
+    case sessions = "Session"
     case timeline = "时间轴"
     case stats = "统计"
     case settings = "设置"
     var id: Self { self }
+    var title: String {
+        switch self {
+        case .focus: tr("专注", "Focus")
+        case .sessions: tr("事项", "Sessions")
+        case .timeline: tr("时间轴", "Timeline")
+        case .stats: tr("统计", "Stats")
+        case .settings: tr("设置", "Settings")
+        }
+    }
     var symbol: String {
         switch self {
         case .focus: "timer"
+        case .sessions: "rectangle.stack"
         case .timeline: "calendar"
         case .stats: "chart.bar.fill"
         case .settings: "gearshape"
         }
     }
+}
+
+func completedPomodoros(_ count: Int) -> String {
+    tr("\(count) 个完整番茄", count == 1 ? "1 Pomodoro" : "\(count) Pomodoros")
 }
 
 private struct CompletedTomatoes: View {
@@ -70,7 +85,7 @@ private struct Today: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("今日专注")
+                    Text(tr("今日专注", "Focus today"))
                         .lineLimit(1).minimumScaleFactor(0.65)
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -87,8 +102,9 @@ private struct Today: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("查看统计")
-        .accessibilityValue("今日专注 \(time)，完整番茄 \(totals.completed) 个")
+        .accessibilityLabel(tr("查看统计", "View stats"))
+        .accessibilityValue(tr("今日专注 \(time)，完整番茄 \(totals.completed) 个",
+                                "Focus today, \(time), \(completedPomodoros(totals.completed))"))
     }
 }
 
@@ -126,7 +142,7 @@ private struct ReturnToTimer: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("回到计时器")
+        .accessibilityHint(tr("回到计时器", "Back to Timer"))
     }
 }
 
@@ -186,14 +202,14 @@ private struct HomeContent: View {
     @State private var notice: String?
     @State private var bannerID = UUID()
     #if os(iOS)
-    @State private var portrait = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     #else
     @EnvironmentObject private var store: Store
     #endif
+    @State private var libraryRoute: LibraryRoute = .search
     private var compact: Bool {
         #if os(iOS)
-        sizeClass == .compact
+        sizeClass == .compact || UIDevice.current.userInterfaceIdiom == .phone
         #else
         false
         #endif
@@ -202,6 +218,16 @@ private struct HomeContent: View {
         NavigationStack {
             switch page {
             case .focus: Focus(model: $model, hasSidebar: withSidebar, finishSession: finishSession)
+            case .sessions:
+                if withSidebar {
+                    switch libraryRoute {
+                    case .item(let id): SessionDetail(id: id, model: $model, embedded: true)
+                    case .archive: SessionBrowser(model: $model, archived: true)
+                    default: SessionBrowser(model: $model, focusSearch: true)
+                    }
+                } else {
+                    SessionBrowser(model: $model)
+                }
             case .timeline: History(model: $model)
             case .stats: Statistics(entries: model.entries, live: model.live)
             case .settings: Preferences(model: $model)
@@ -214,14 +240,81 @@ private struct HomeContent: View {
     }
     private var tabs: some View {
         TabView(selection: $model.tab) {
-            Tab("专注", systemImage: Page.focus.symbol, value: Page.focus) { screen(.focus) }
-            Tab("时间轴", systemImage: Page.timeline.symbol, value: Page.timeline) { screen(.timeline) }
-            Tab("统计", systemImage: Page.stats.symbol, value: Page.stats) { screen(.stats) }
-            Tab("设置", systemImage: Page.settings.symbol, value: Page.settings) { screen(.settings) }
+            Tab(Page.focus.title, systemImage: Page.focus.symbol, value: Page.focus) { screen(.focus) }
+            Tab(Page.sessions.title, systemImage: Page.sessions.symbol, value: Page.sessions) { screen(.sessions) }
+            Tab(Page.timeline.title, systemImage: Page.timeline.symbol, value: Page.timeline) { screen(.timeline) }
+            Tab(Page.stats.title, systemImage: Page.stats.symbol, value: Page.stats) { screen(.stats) }
+            Tab(Page.settings.title, systemImage: Page.settings.symbol, value: Page.settings) { screen(.settings) }
         }
     }
-    private var selectedPage: Binding<Page?> {
-        Binding(get: { model.tab }, set: { if let p = $0 { model.tab = p } })
+    private var selectedPage: Binding<LibraryRoute?> {
+        Binding(get: { model.tab == .sessions ? libraryRoute : .page(model.tab) }, set: { route in
+            guard let route else { return }
+            if case .page(let page) = route {
+                model.tab = page
+            } else {
+                libraryRoute = route
+                model.tab = .sessions
+            }
+        })
+    }
+    private var sidebar: some View {
+        let items = model.library
+        return List(selection: selectedPage) {
+            ForEach([Page.focus, .timeline, .stats]) { page in
+                Label(page.title, systemImage: page.symbol).tag(LibraryRoute.page(page))
+            }
+            LibraryGroups(model: $model, items: items, sidebar: true)
+            Section {
+                Label(tr("已归档", "Archived"), systemImage: "archivebox")
+                    .badge(items.filter(\.archived).count)
+                    .tag(LibraryRoute.archive)
+            }
+        }
+        .listStyle(.sidebar)
+        .navigationTitle("🍅 Toma")
+        .navigationSplitViewColumnWidth(min: 205, ideal: 250, max: 320)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(tr("搜索事项", "Search Sessions"), systemImage: "magnifyingglass") {
+                    selectedPage.wrappedValue = .search
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .accessibilityIdentifier("librarySearch")
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                if showTimer { ReturnToTimer(model: $model) }
+                Today(model: $model)
+                Divider().padding(.horizontal, 15)
+                Button {
+                    model.tab = .settings
+                } label: {
+                    Label(Page.settings.title, systemImage: Page.settings.symbol)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 9).padding(.horizontal, 18)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(model.tab == .settings ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                Button {
+                    model.tab = .settings
+                    model.showCloud = true
+                } label: {
+                    Label(model.syncTitle, systemImage: model.syncIcon)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 18).padding(.vertical, 10)
+                }.buttonStyle(.plain)
+            }
+        }
+        .onChange(of: items.map(\.id)) {
+            if case .item(let id) = libraryRoute, !items.contains(where: { $0.id == id }) {
+                libraryRoute = .search
+                if model.tab == .sessions { model.tab = .focus }
+            }
+        }
     }
     private var showTimer: Bool { model.tab != .focus && !model.live.idle }
     @ViewBuilder private var phoneTabs: some View {
@@ -243,54 +336,17 @@ private struct HomeContent: View {
                 phoneTabs
             } else {
                 NavigationSplitView {
-                    List(selection: selectedPage) {
-                        ForEach(Page.allCases) { page in
-                            Label(page.rawValue, systemImage: page.symbol).tag(page)
-                        }
-                    }
-                    .listStyle(.sidebar)
-                    .navigationTitle("🍅 Toma")
-                    .navigationSplitViewColumnWidth(min: 195, ideal: 226, max: 300)
-                    .safeAreaInset(edge: .bottom) {
-                        VStack(spacing: 0) {
-                            if showTimer { ReturnToTimer(model: $model) }
-                            Today(model: $model)
-                            Divider().padding(.horizontal, 15)
-                            Button {
-                                model.tab = .settings
-                                model.showCloud = true
-                            } label: {
-                                Label(model.syncTitle, systemImage: model.syncIcon)
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(18)
-                            }.buttonStyle(.plain)
-                        }
-                    }
+                    sidebar
                 } detail: {
-                    screen(model.tab, withSidebar: true).id(model.tab)
+                    screen(model.tab, withSidebar: true).id(selectedPage.wrappedValue)
                 }
                 .navigationSplitViewStyle(.balanced)
             }
         }
     }
     var body: some View {
-        Group {
-            #if os(iOS)
-            // Observe the whole window separately. The software keyboard reduces
-            // the safe height; it must not rebuild navigation mid-keystroke.
-            ZStack {
-                Color.clear
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.size.width < proxy.size.height
-                    } action: { portrait = $0 }
-                    .ignoresSafeArea(.keyboard)
-                navigation(useTabs: compact || portrait)
-            }
-            #else
-            navigation(useTabs: false)
-            #endif
-        }
+        navigation(useTabs: compact)
+        .modifier(LibraryDialogs(model: $model))
         .tint(scheme == .dark ? Color.tomato : .tomatoInk)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let warning = model.storageWarning {
@@ -328,12 +384,15 @@ private struct HomeContent: View {
                 if await store.hasDesktopBanner(for: deadline) { return }
                 #endif
                 guard !Task.isCancelled, model.remind, model.live.deadline == deadline else { return }
-                show(model.live.resting ? "休息时间已到，准备好后点「继续 Session」" : "已达目标，专注仍在计时")
+                show(model.live.resting
+                     ? tr("休息时间已到，准备好后点「继续专注」", "Break over. Resume focus when you’re ready.")
+                     : tr("已达目标，专注仍在计时", "Goal reached. The timer is still running."))
             } catch {}
         }
         .onChange(of: model.saved?.id) {
             if let entry = model.saved, !model.showFeedback, model.storageWarning == nil {
-                show("已保存 · 有效专注 \(duration(entry.seconds))")
+                let time = duration(entry.seconds)
+                show(tr("已保存 · 有效专注 \(time)", "Saved · \(time) focused"))
             } else if model.live.idle {
                 notice = nil
             }

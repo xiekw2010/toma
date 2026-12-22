@@ -63,7 +63,8 @@ final class WatchCommandsTests: XCTestCase {
                                   revision: UUID(), timestamp: origin)
         XCTAssertLessThanOrEqual(state.name.utf8.count, WatchSnapshot.titleByteLimit)
         let start = WatchRequest(action: .start("  读书  "), revision: refresh.snapshot.revision)
-        for action in [start.action, .pause, .resume, .takeBreak, .proceed, .finish, .refresh] {
+        for action in [start.action, .pause, .resume, .takeBreak, .proceed, .finish, .refresh,
+                       .continueSession(UUID()), .more(after: UUID())] {
             let request = WatchRequest(action: action, revision: start.revision)
             let data = try PropertyListEncoder().encode(request)
             let decoded = try PropertyListDecoder().decode(WatchRequest.self, from: data)
@@ -72,6 +73,90 @@ final class WatchCommandsTests: XCTestCase {
         }
         XCTAssertEqual(commands.respond(to: start, at: origin).snapshot.name, "读书")
         XCTAssertNotNil(commands.respond(to: start).error)
+    }
+
+    @MainActor
+    func testQuickContinueByIDRestoresOriginalDurationAndProtectsActiveVisit() throws {
+        let store = Store(disk: freshDisk())
+        let commands = WatchCommands(store: store)
+        var setup = store.model
+        setup.adjust(25)
+        store.replace(setup)
+        XCTAssertNil(send(.start("家庭学习"), to: commands, after: 0).error)
+        let first = store.model.live.id
+        var extended = store.model
+        extended.adjust(5)
+        store.replace(extended)
+        XCTAssertNil(send(.finish, to: commands, after: 3000).error)
+        var changed = store.model
+        changed.adjust(-25)
+        store.replace(changed)
+        XCTAssertNil(send(.start("家庭学习"), to: commands, after: 4000).error)
+        let other = store.model.live.id
+        XCTAssertNil(send(.finish, to: commands, after: 5500).error)
+        let stale = WatchRequest(action: .continueSession(first), revision: commands.snapshot().revision)
+        store.setPinned(first, true)
+        XCTAssertNotNil(commands.respond(to: stale).error)
+        let rows = try XCTUnwrap(commands.snapshot().shortcuts)
+        XCTAssertEqual(rows.map(\.id), [first, other])
+        XCTAssertEqual(rows.map(\.pinned), [true, false])
+        XCTAssertEqual(rows.map(\.lastUsed), [origin.addingTimeInterval(3000), origin.addingTimeInterval(5500)])
+        let request = WatchRequest(action: .continueSession(first), revision: commands.snapshot().revision)
+        let reply = commands.respond(to: request, at: origin.addingTimeInterval(7000))
+        XCTAssertNil(reply.error)
+        XCTAssertNil(reply.snapshot.shortcuts)
+        XCTAssertEqual(reply.snapshot.goal, 3000)
+        XCTAssertEqual(reply.snapshot.round, 2)
+        XCTAssertEqual(store.model.live.sessionID, first)
+        XCTAssertNotEqual(store.model.live.id, first)
+        XCTAssertNotNil(commands.respond(to: request).error)
+        XCTAssertNotNil(send(.continueSession(other), to: commands, after: 7001).error)
+        XCTAssertNil(send(.finish, to: commands, after: 10000).error)
+        XCTAssertEqual(store.model.entries.filter { $0.sessionID == first }.count, 2)
+        XCTAssertEqual(store.model.entries.filter { $0.sessionID == other }.count, 1)
+        store.setArchived(first, true)
+        XCTAssertEqual(commands.snapshot().shortcuts?.map(\.id), [other])
+        XCTAssertNil(commands.snapshot().shortcuts?.first?.lastUsed)
+        XCTAssertNotNil(send(.continueSession(first), to: commands, after: 11000).error)
+        XCTAssertTrue(store.model.live.idle)
+    }
+
+    @MainActor
+    func testShortcutPagesStayBoundedAndNeverContainNotes() throws {
+        let store = Store(disk: freshDisk())
+        let commands = WatchCommands(store: store)
+        var ids: [UUID] = []
+        let title = String(repeating: "👨‍👩‍👧‍👦", count: 24)
+        for n in 0..<17 {
+            let date = Double(n * 100)
+            XCTAssertNil(send(.start("\(n) \(title)"), to: commands, after: date).error)
+            let id = store.model.live.id
+            ids.append(id)
+            XCTAssertNil(send(.finish, to: commands, after: date + 25).error)
+            if n < 7 { store.setPinned(id, true) }
+        }
+        let current = commands.snapshot()
+        store.editFeedback(for: ids[0]) { $0.note = "only on phone" }
+        XCTAssertEqual(commands.snapshot().revision, current.revision)
+        let rows = try XCTUnwrap(current.shortcuts)
+        XCTAssertEqual(rows.map(\.id), [6, 5, 4, 3, 2, 16, 15, 14, 13, 12].map { ids[$0] })
+        XCTAssertTrue(rows.allSatisfy { $0.hasMore && $0.name.utf8.count <= 256 })
+        let morePins = send(.more(after: ids[2]), to: commands, after: 1700)
+        XCTAssertEqual(morePins.additional?.map(\.id), [ids[1], ids[0]])
+        XCTAssertEqual(morePins.additional?.last?.hasMore, false)
+        let moreRecent = send(.more(after: ids[12]), to: commands, after: 1700)
+        XCTAssertEqual(moreRecent.additional?.map(\.id), [11, 10, 9, 8, 7].map { ids[$0] })
+        let payload = try PropertyListEncoder().encode(moreRecent)
+        XCTAssertLessThan(payload.count, 16_384)
+        XCTAssertNil(payload.range(of: Data("only on phone".utf8)))
+        let decoded = try PropertyListDecoder().decode(WatchReply.self, from: payload)
+        XCTAssertEqual(decoded.additional, moreRecent.additional)
+        XCTAssertNotNil(send(.more(after: ids[7]), to: commands, after: 1700).error)
+        let request = WatchRequest(action: .more(after: ids[12]), revision: current.revision)
+        store.setArchived(ids[8], true)
+        XCTAssertNotNil(commands.respond(to: request).error)
+        XCTAssertNil(send(.continueSession(ids[9]), to: commands, after: 1800).error)
+        XCTAssertEqual(store.model.live.sessionID, ids[9])
     }
 
     @MainActor

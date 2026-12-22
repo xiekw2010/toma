@@ -1,10 +1,17 @@
 import Charts
 import SwiftUI
 
-private enum Period: String, CaseIterable {
-    case week = "周"
-    case month = "月"
-    case year = "年"
+private enum Period: CaseIterable {
+    case week, month, year
+
+    var title: String {
+        switch self {
+        case .week: tr("周", "Week")
+        case .month: tr("月", "Month")
+        case .year: tr("年", "Year")
+        }
+    }
+
     var unit: Calendar.Component {
         switch self {
         case .week: .weekOfYear
@@ -14,12 +21,7 @@ private enum Period: String, CaseIterable {
     }
 }
 
-private struct Bucket: Identifiable {
-    let id: Int
-    let date: Date
-    var totals = FocusTotals()
-    var seconds: Int { totals.seconds }
-}
+private typealias Bucket = FocusSeries.Bucket
 
 struct Statistics: View {
     let entries: [Entry]
@@ -27,6 +29,7 @@ struct Statistics: View {
     @State private var period: Period = .week
     @State private var offset = 0
     @State private var selected: Int?
+    @State private var referenceDate = Date.now
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var compact: Bool { sizeClass == .compact }
@@ -39,25 +42,8 @@ struct Statistics: View {
         return c
     }
     private var interval: DateInterval {
-        let date = calendar.date(byAdding: period.unit, value: offset, to: .now) ?? .now
+        let date = calendar.date(byAdding: period.unit, value: offset, to: referenceDate) ?? referenceDate
         return calendar.dateInterval(of: period.unit, for: date) ?? DateInterval(start: date, duration: 0)
-    }
-    private var buckets: [Bucket] {
-        let cal = calendar
-        let increment: Calendar.Component = period == .year ? .month : .day
-        let range = interval
-        let first = range.start
-        let next = range.end
-        let n = cal.dateComponents([increment], from: first, to: next).value(for: increment) ?? 0
-        var bins = (0..<n).map { i in
-            let date = cal.date(byAdding: increment, value: i, to: first) ?? first
-            return Bucket(id: i, date: date)
-        }
-        for entry in entries where entry.date >= first && entry.date < next {
-            let i = cal.dateComponents([increment], from: first, to: entry.date).value(for: increment) ?? 0
-            if bins.indices.contains(i) { bins[i].totals = bins[i].totals + entry.totals }
-        }
-        return bins
     }
     private func elapsedDays(in selectedBucket: Bucket?) -> Int {
         let component: Calendar.Component = period == .year ? .month : .day
@@ -67,20 +53,23 @@ struct Statistics: View {
     }
     private func rangeTitle(_ values: [Bucket]) -> String {
         let first = values.first?.date ?? .now
+        let locale = AppLanguage.current.locale
         switch period {
-        case .year: return first.formatted(.dateTime.year())
-        case .month: return first.formatted(.dateTime.year().month())
+        case .year: return first.formatted(.dateTime.locale(locale).year())
+        case .month: return first.formatted(.dateTime.locale(locale).year().month())
         case .week:
             let last = values.last?.date ?? first
             if !calendar.isDate(first, equalTo: last, toGranularity: .year) {
-                return first.formatted(.dateTime.year().month().day()) + " – " + last.formatted(.dateTime.year().month().day())
+                let format = Date.FormatStyle.dateTime.locale(locale).year().month().day()
+                return first.formatted(format) + " – " + last.formatted(format)
             }
-            return first.formatted(.dateTime.month().day()) + " – " + last.formatted(.dateTime.month().day())
+            let format = Date.FormatStyle.dateTime.locale(locale).month().day()
+            return first.formatted(format) + " – " + last.formatted(format)
         }
     }
     private func tick(_ date: Date) -> String {
         switch period {
-        case .week: return date.formatted(.dateTime.weekday(.narrow))
+        case .week: return date.formatted(.dateTime.weekday(.narrow).locale(AppLanguage.current.locale))
         case .month: return String(calendar.component(.day, from: date))
         case .year: return String(calendar.component(.month, from: date))
         }
@@ -89,15 +78,16 @@ struct Statistics: View {
         let days = bins.map(\.id).filter {
             period != .month || $0 == 0 || $0 == bins.count - 1 || (($0 + 1) % 5 == 0 && $0 < bins.count - 3)
         }
+        let dateFormat: Date.FormatStyle = period == .year ? .dateTime.month() : .dateTime.month().day()
         return Chart(bins) { point in
             BarMark(
-                x: .value("日期", String(point.id)), y: .value("专注分钟", Double(point.seconds) / 60), width: .ratio(0.62)
+                x: .value(tr("日期", "Date"), String(point.id)),
+                y: .value(tr("专注分钟", "Focus minutes"), Double(point.seconds) / 60),
+                width: .ratio(0.62)
             )
             .foregroundStyle(Color.tomato.opacity(selected == nil || selected == point.id ? 1 : 0.28))
             .cornerRadius(period == .week ? 7 : 3)
-            .accessibilityLabel(
-                point.date.formatted(period == .year ? .dateTime.month() : .dateTime.month().day())
-            )
+            .accessibilityLabel(point.date.formatted(dateFormat.locale(AppLanguage.current.locale)))
             .accessibilityValue(duration(point.seconds))
         }
         .chartYAxis { AxisMarks(position: .trailing) }
@@ -132,44 +122,49 @@ struct Statistics: View {
     }
 
     var body: some View {
-        // Group history once. Each tick changes at most one day (or month).
-        let saved = buckets
         let unit: Calendar.Component = period == .year ? .month : .day
-        let index = live.idle || entries.contains(where: { $0.id == live.id }) ? nil :
-            saved.firstIndex { calendar.isDate($0.date, equalTo: live.origin, toGranularity: unit) }
-        TimelineView(.periodic(from: .now, by: index != nil && live.phase == .running ? 1 : 60)) { _ in
-            report(saved, liveIndex: index, at: .now)
+        let saved = FocusSeries(entries: entries, interval: interval, unit: unit, calendar: calendar)
+        let includeLive = !live.idle && !entries.contains(where: { $0.id == live.id })
+        TimelineView(.periodic(from: .now, by: includeLive && live.phase == .running ? 1 : 60)) { _ in
+            let now = Date.now
+            report(saved, includeLive: includeLive, at: now)
+                .onChange(of: calendar.startOfDay(for: now), initial: true) {
+                    guard !calendar.isDate(now, inSameDayAs: referenceDate) else { return }
+                    referenceDate = now
+                    selected = nil
+                }
         }
         .onChange(of: period) {
             offset = 0
             selected = nil
         }
-        .navigationTitle("统计")
+        .navigationTitle(Page.stats.title)
     }
 
-    private func report(_ saved: [Bucket], liveIndex: Int?, at date: Date) -> some View {
-        var bins = saved
-        if let i = liveIndex { bins[i].totals = bins[i].totals + live.focusTotals(at: date) }
+    private func report(_ saved: FocusSeries, includeLive: Bool, at date: Date) -> some View {
+        var series = saved
+        if includeLive { series.include(live, at: date) }
+        let bins = series.buckets
         let focus = bins.first { $0.id == selected }
-        let totals = focus?.totals ?? bins.reduce(FocusTotals()) { $0 + $1.totals }
+        let totals = focus?.totals ?? series.totals
         let total = totals.seconds
         let days = elapsedDays(in: focus)
         let singleDay = focus != nil && period != .year
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker("统计周期", selection: $period) {
-                    ForEach(Period.allCases, id: \.self) { Text($0.rawValue) }
+                Picker(tr("统计周期", "Period"), selection: $period) {
+                    ForEach(Period.allCases, id: \.self) { Text($0.title) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
                 HStack {
-                    Button("上一个周期", systemImage: "chevron.left") {
+                    Button(tr("上一个周期", "Previous Period"), systemImage: "chevron.left") {
                         offset -= 1
                         selected = nil
                     }
                     Spacer()
                     Text(rangeTitle(bins)).font(.headline).multilineTextAlignment(.center)
                     Spacer()
-                    Button("下一个周期", systemImage: "chevron.right") {
+                    Button(tr("下一个周期", "Next Period"), systemImage: "chevron.right") {
                         offset += 1
                         selected = nil
                     }
@@ -178,12 +173,12 @@ struct Statistics: View {
                 .buttonStyle(.glass).labelStyle(.iconOnly)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("有效专注").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(tr("有效专注", "Focus time")).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         if let focus {
                             Text(
                                 focus.date,
                                 format: period == .year ? .dateTime.month() : .dateTime.month().day())
-                            Button("清除所选日期", systemImage: "xmark.circle.fill") { selected = nil }
+                            Button(tr("清除所选日期", "Clear Selection"), systemImage: "xmark.circle.fill") { selected = nil }
                                 .labelStyle(.iconOnly).buttonStyle(.plain)
                         }
                     }
@@ -193,17 +188,17 @@ struct Statistics: View {
                         .lineLimit(1).minimumScaleFactor(0.58)
                 }
                 if totals.sessions == 0 {
-                    ContentUnavailableView("该时段暂无专注记录", systemImage: "chart.bar")
+                    ContentUnavailableView(tr("该时段暂无专注记录", "No focus time in this period"), systemImage: "chart.bar")
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("分钟").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("分钟", "Minutes")).font(.caption).foregroundStyle(.secondary)
                         chart(bins)
                     }
                     Divider()
-                    metric("完整番茄", icon: "timer", value: "\(totals.completed) 个")
-                    metric("Session 数量", icon: "list.bullet", value: "\(totals.sessions) 次")
-                    metric(singleDay ? "平均每次专注" : "日均专注", icon: "clock",
+                    metric(tr("完整番茄", "Completed Pomodoros"), icon: "timer", value: tr("\(totals.completed) 个", "\(totals.completed)"))
+                    metric(tr("事项数量", "Sessions"), icon: "list.bullet", value: tr("\(totals.sessions) 个", "\(totals.sessions)"))
+                    metric(singleDay ? tr("每个事项平均专注", "Average per session") : tr("日均专注", "Daily average"), icon: "clock",
                            value: duration(total / (singleDay ? totals.sessions : days)))
                 }
             }

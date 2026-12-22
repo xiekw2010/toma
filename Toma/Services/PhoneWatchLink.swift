@@ -19,8 +19,8 @@ final class PhoneWatchLink: NSObject, WCSessionDelegate {
     }
 
     func publish(force: Bool = false) {
-        let state = commands.snapshot()
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
+        let state = commands.snapshot()
         guard force || lastPublished != state.revision,
               let data = try? PropertyListEncoder().encode(state) else { return }
         // Context replaces old snapshots even while the Watch isn't running.

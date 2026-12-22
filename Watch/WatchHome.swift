@@ -13,6 +13,9 @@ struct WatchHome: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
     @State private var draft = ""
+    @State private var creating = false
+    @AppStorage("watchPinsExpanded") private var showPinned = true
+    @AppStorage("watchRecentsExpanded") private var showRecent = true
     @State private var ending: UUID?
     @State private var lastAlert: Date?
     @State private var connecting = true
@@ -23,7 +26,11 @@ struct WatchHome: View {
                 if let state = link.snapshot, state.phase != .idle {
                     active(state)
                 } else if let state = link.snapshot, link.connected {
-                    ready(state)
+                    if let rows = state.shortcuts, !rows.isEmpty {
+                        shortcuts(state, rows: rows + link.additional)
+                    } else {
+                        newFocus(state)
+                    }
                 } else {
                     disconnected
                 }
@@ -32,41 +39,67 @@ struct WatchHome: View {
             .overlay(alignment: .topLeading) {
                 // Keep the status beside the system clock so the dial gets
                 // the full height of the safe area, even on a 40 mm display.
-                Text(heading)
-                    .font(.system(.footnote, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .foregroundStyle(headingColor)
-                    .frame(maxWidth: bounds.size.width * 0.46, alignment: .leading)
-                    .padding(.leading, bounds.size.width * 0.085)
-                    .frame(height: bounds.safeAreaInsets.top, alignment: .bottom)
-                    .offset(y: -bounds.safeAreaInsets.top - bounds.size.width * 0.09 - 1)
+                HStack(spacing: 3) {
+                    if heading == "Toma" {
+                        Image("Tomato").resizable().scaledToFit()
+                            .frame(width: 15, height: 15).accessibilityHidden(true)
+                    }
+                    Text(heading)
+                }
+                .font(.system(.footnote, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .foregroundStyle(headingColor)
+                .frame(maxWidth: bounds.size.width * 0.46, alignment: .leading)
+                .padding(.leading, bounds.size.width * 0.085)
+                .frame(height: bounds.safeAreaInsets.top, alignment: .bottom)
+                .offset(y: -bounds.safeAreaInsets.top - bounds.size.width * 0.09 - 1)
             }
         }
         .onChange(of: link.snapshot?.revision) {
             ending = nil
-            if link.snapshot?.phase != .idle { draft = "" }
+            if link.snapshot?.phase != .idle {
+                creating = false
+                draft = ""
+            }
         }
-        .confirmationDialog("结束这次专注？", isPresented: Binding(
+        .sheet(isPresented: $creating) {
+            Group {
+                if let state = link.snapshot, state.phase == .idle, link.connected {
+                    newFocus(state)
+                } else if !link.connected {
+                    disconnected
+                }
+            }
+            .alert("Toma", isPresented: issuePresented(inSheet: true)) {
+                Button(tr("好", "OK")) { link.issue = nil }
+            } message: { Text(link.issue ?? "") }
+        }
+        .confirmationDialog(tr("结束这次专注？", "End this session?"), isPresented: Binding(
             get: { ending != nil }, set: { if !$0 { ending = nil } }
         ), titleVisibility: .visible, presenting: ending) { revision in
-            Button("结束 Session") {
+            Button(tr("结束专注", "End Session")) {
                 link.send(.finish, revision: revision)
             }
-            Button("取消", role: .cancel) {}
+            Button(tr("取消", "Cancel"), role: .cancel) {}
         }
-        .alert("Toma", isPresented: Binding(
-            get: { link.issue != nil }, set: { if !$0 { link.issue = nil } }
-        )) { Button("好") { link.issue = nil } } message: { Text(link.issue ?? "") }
+        .alert("Toma", isPresented: issuePresented(inSheet: false)) {
+            Button(tr("好", "OK")) { link.issue = nil }
+        } message: { Text(link.issue ?? "") }
+    }
+
+    private func issuePresented(inSheet: Bool) -> Binding<Bool> {
+        Binding(get: { creating == inSheet && link.issue != nil },
+                set: { if !$0 { link.issue = nil } })
     }
 
     private var heading: String {
         guard let state = link.snapshot, link.connected else { return "Toma" }
         switch state.phase {
         case .idle: return "Toma"
-        case .paused: return "已暂停"
-        case .retry: return "等待继续"
-        case .running: return "专注中"
-        case .resting: return state.goal == 900 ? "长休息" : "短休息"
+        case .paused: return tr("已暂停", "Paused")
+        case .retry: return tr("等待继续", "Ready")
+        case .running: return tr("专注中", "Focusing")
+        case .resting: return state.goal == 900 ? tr("长休息", "Long Break") : tr("短休息", "Short Break")
         }
     }
 
@@ -83,9 +116,9 @@ struct WatchHome: View {
         VStack(spacing: 7) {
             Image(systemName: "iphone").font(.title2).foregroundStyle(.secondary)
             if connecting || link.busy {
-                ProgressView("正在连接").controlSize(.small).frame(height: 58)
+                ProgressView(tr("正在连接", "Connecting")).controlSize(.small).frame(height: 58)
             } else {
-                Text("请在配对的 iPhone 上打开 Toma")
+                Text(tr("请在配对的 iPhone 上打开 Toma", "Open Toma on your paired iPhone."))
                     .font(.footnote).multilineTextAlignment(.center)
                     .padding(.horizontal, 10)
                 retry
@@ -101,12 +134,84 @@ struct WatchHome: View {
     }
 
     private var retry: some View {
-        Button("重新连接", systemImage: "arrow.clockwise") { link.refresh() }
+        Button(tr("重新连接", "Reconnect"), systemImage: "arrow.clockwise") { link.refresh() }
             .buttonStyle(.glass).controlSize(.small)
             .accessibilityIdentifier("watch.retry")
     }
 
-    private func ready(_ state: WatchSnapshot) -> some View {
+    private func shortcuts(_ state: WatchSnapshot, rows: [WatchShortcut]) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 4) {
+                Button(tr("新建专注", "New Session"), systemImage: "plus") { creating = true }
+                    .buttonStyle(.glass)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .tint(.tomato)
+                    .accessibilityIdentifier("watch.new")
+                shortcutGroup(tr("已置顶", "Pinned"), rows: rows.filter(\.pinned), showing: $showPinned, revision: state.revision)
+                shortcutGroup(tr("最近", "Recent"), rows: rows.filter { !$0.pinned }, showing: $showRecent, revision: state.revision)
+            }
+            .disabled(link.busy)
+            .padding(.horizontal, 3)
+        }
+    }
+
+    @ViewBuilder
+    private func shortcutGroup(_ title: String, rows: [WatchShortcut], showing: Binding<Bool>,
+                               revision: UUID) -> some View {
+        if let last = rows.last {
+            Button {
+                showing.wrappedValue.toggle()
+            } label: {
+                HStack {
+                    Text(title)
+                    Image(systemName: showing.wrappedValue ? "chevron.down" : "chevron.right")
+                        .imageScale(.small)
+                }
+                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                .padding(.leading, 12).padding(.top, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            if showing.wrappedValue {
+                ForEach(rows) { item in
+                    Button {
+                        link.send(.continueSession(item.id), revision: revision)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
+                                if let date = item.lastUsed {
+                                    Text(date, format: .dateTime.month(.defaultDigits).day().hour().minute())
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                            }
+                            .privacySensitive()
+                            .opacity(dimmed ? 0 : 1)
+                            Spacer(minLength: 2)
+                            Image(systemName: "play.fill")
+                                .font(.caption2).foregroundStyle(Color.tomato)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityHint(tr("继续专注", "Resume Focus"))
+                    .accessibilityIdentifier("watch.continue")
+                }
+                if last.hasMore {
+                    Button(tr("显示更多", "Show More")) { link.send(.more(after: last.id), revision: revision) }
+                        .font(.footnote).controlSize(.small)
+                }
+                if rows.count > WatchShortcut.pageSize {
+                    Button(tr("显示更少", "Show Less")) { link.showLess(pinned: last.pinned) }
+                        .font(.footnote).controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private func newFocus(_ state: WatchSnapshot) -> some View {
         let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(spacing: 6) {
             HStack(spacing: 5) {
@@ -115,16 +220,17 @@ struct WatchHome: View {
                 Text(clockString(state.goal))
                     .font(.system(size: 34, weight: .semibold, design: .rounded))
                     .monospacedDigit().minimumScaleFactor(0.6).lineLimit(1)
-                    .accessibilityLabel("专注时长 \(state.minutes) 分钟")
+                    .accessibilityLabel(tr("专注时长 \(state.minutes) 分钟", "Focus time, \(state.minutes) minutes"))
             }
             .frame(maxHeight: .infinity)
-            TextField("专注名称", text: $draft)
+            TextField(tr("事项名称", "Session name"), text: $draft)
                 .privacySensitive()
                 .accessibilityIdentifier("watch.name")
-            Button("开始专注", systemImage: "play.fill") {
+            Button(tr("开始专注", "Start Focus"), systemImage: "play.fill") {
                 link.send(.start(title), revision: state.revision)
             }
             .buttonStyle(.glassProminent).tint(.focusButton)
+            .lineLimit(1).minimumScaleFactor(0.8)
             .disabled(title.isEmpty || link.busy)
             .accessibilityIdentifier("watch.start")
         }
@@ -168,26 +274,29 @@ struct WatchHome: View {
         HStack(spacing: 5) {
             if state.phase == .running || state.phase == .paused {
                 let paused = state.phase == .paused
-                Button(paused ? "继续" : "暂停", systemImage: paused ? "play.fill" : "pause.fill") {
+                Button(paused ? tr("继续", "Resume") : tr("暂停", "Pause"), systemImage: paused ? "play.fill" : "pause.fill") {
                     link.send(paused ? .resume : .pause, revision: state.revision)
                 }
                 .buttonStyle(.glassProminent).tint(.focusButton)
                 .accessibilityIdentifier(paused ? "watch.resume" : "watch.pause")
-                Button("休息", systemImage: "cup.and.saucer.fill") {
+                Button(tr("休息", "Take a Break"), systemImage: "cup.and.saucer.fill") {
                     link.send(.takeBreak, revision: state.revision)
                 }
                 .buttonStyle(.glass).foregroundStyle(Color.rest)
                 .accessibilityIdentifier("watch.rest")
             } else {
-                Button("继续", systemImage: "play.fill") {
+                let resume = state.phase == .resting
+                Button(resume ? tr("继续专注", "Resume") : tr("重新开始", "Restart"), systemImage: "play.fill") {
                     link.send(.proceed, revision: state.revision)
                 }
                 .labelStyle(.titleAndIcon)
+                .lineLimit(1).minimumScaleFactor(0.72)
+                .accessibilityLabel(resume ? tr("继续专注", "Resume Focus") : tr("重新开始本轮", "Restart Round"))
                 .buttonStyle(.glassProminent)
                 .tint(state.phase == .resting ? Color.restButton : .focusButton)
                 .accessibilityIdentifier("watch.proceed")
             }
-            Button("结束", systemImage: "stop.fill") { ending = state.revision }
+            Button(tr("结束", "End"), systemImage: "stop.fill") { ending = state.revision }
                 .buttonStyle(.glass)
                 .frame(maxWidth: 49)
                 .accessibilityIdentifier("watch.finish")
@@ -207,7 +316,8 @@ private struct WatchDial: View {
     private var clock: String {
         guard coarse, state.deadline != nil else { return state.timer(at: date) }
         let minutes = (state.goal - state.elapsed(at: date)) / 60
-        return minutes > 0 ? "\(Int(ceil(minutes))) 分" : "+\(Int(-minutes)) 分"
+        let display = minutes > 0 ? "\(Int(ceil(minutes)))" : "+\(Int(-minutes))"
+        return tr("\(display) 分", "\(display) min")
     }
 
     var body: some View {
@@ -222,16 +332,17 @@ private struct WatchDial: View {
                     .font(.system(size: min(w * 0.32, h * 0.59), weight: .semibold, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.47)
                     .padding(.horizontal, 9)
-                    .accessibilityLabel(fraction >= 1 ? "超出时间" : "剩余时间")
+                    .accessibilityLabel(fraction >= 1 ? tr("超出时间", "Overtime") : tr("剩余时间", "Time left"))
                     .accessibilityValue(clock)
                     .accessibilityAddTraits(.updatesFrequently)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack(spacing: 5) {
-                    Text("第 \(state.round) 轮")
+                    Text(tr("第 \(state.round) 轮", "Round \(state.round)"))
                     Image("Tomato").resizable().scaledToFit().frame(width: 15, height: 15)
                         .accessibilityHidden(true)
-                    Text("\(state.tomatoes(at: date))").monospacedDigit()
-                        .accessibilityLabel("完整番茄 \(state.tomatoes(at: date)) 个")
+                    let count = state.tomatoes(at: date)
+                    Text("\(count)").monospacedDigit()
+                        .accessibilityLabel(tr("\(count) 个完整番茄", count == 1 ? "1 Pomodoro" : "\(count) Pomodoros"))
                 }
                 .foregroundStyle(.secondary)
                 .font(.system(size: min(14, max(11, h * 0.16)), weight: .medium))

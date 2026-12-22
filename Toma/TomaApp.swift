@@ -17,6 +17,21 @@ struct TomaApp: App {
         #if os(macOS)
         // The timer and the single feedback editor have different window roles.
         NSWindow.allowsAutomaticWindowTabbing = false
+        #if DEBUG
+        if CommandLine.arguments.contains("-TomaUITest") {
+            // During on-device UI tests another desktop window may cover
+            // the controls between focus and click. Only raise test windows.
+            _ = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+            ) { note in
+                MainActor.assumeIsolated {
+                    guard let window = note.object as? NSWindow, window.level == .normal,
+                          window.styleMask.contains(.titled) else { return }
+                    window.level = .floating
+                }
+            }
+        }
+        #endif
         #endif
         #if DEBUG && os(iOS)
         if CommandLine.arguments.contains("-TomaUITest") {
@@ -30,6 +45,7 @@ struct TomaApp: App {
     private var content: some View {
         Home(model: store.binding)
             .environmentObject(store)
+            .environment(\.locale, AppLanguage.current.locale)
             .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
                 store.accountChanged()
             }
@@ -52,8 +68,9 @@ struct TomaApp: App {
                 // The timer remains in the menu bar after the last window closes.
                 store.setForeground(true)
             }
-        Window("Session 反馈", id: "feedback") {
+        Window(tr("专注回顾", "Reflection"), id: "feedback") {
             FeedbackWindow(store: store)
+                .environment(\.locale, AppLanguage.current.locale)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -64,8 +81,10 @@ struct TomaApp: App {
         MenuBarExtra {
             Tray(model: store.binding)
                 .environmentObject(store)
+                .environment(\.locale, AppLanguage.current.locale)
         } label: {
             TrayLabel(live: store.model.live)
+                .environment(\.locale, AppLanguage.current.locale)
         }.menuBarExtraStyle(.menu)
         #else
         WindowGroup { content }

@@ -7,8 +7,18 @@ final class TomaUITests: XCTestCase {
 
     @MainActor
     private func press(_ element: XCUIElement) {
-        if !element.exists { XCTAssertTrue(element.waitForExistence(timeout: 8)) }
-        if !element.isHittable { XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 5)) }
+        guard element.exists || element.waitForExistence(timeout: 8) else {
+            XCTFail("Missing control: \(element)")
+            return
+        }
+        #if os(macOS)
+        let app = XCUIApplication()
+        if app.state != .runningForeground || !element.isHittable { app.activate() }
+        #endif
+        guard element.isHittable || element.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            XCTFail("Control obscured: \(element)")
+            return
+        }
         #if os(macOS)
         element.click()
         #else
@@ -20,7 +30,21 @@ final class TomaUITests: XCTestCase {
     private func startSession(named name: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        #if os(iOS) && !targetEnvironment(simulator)
+        // Allow a signed, isolated launch by devicectl if the physical
+        // device isn't supported by Xcode's debugger launch service.
+        if CommandLine.arguments.contains("-TomaExternalTestLaunch") {
+            print("Waiting for isolated Toma launch")
+            guard app.wait(for: .runningForeground, timeout: 30) else {
+                XCTFail("Could not start the isolated demo")
+                return app
+            }
+        } else {
+            app.launch()
+        }
+        #else
         app.launch()
+        #endif
 
         let field = app.textFields["focusName"]
         let start = app.buttons["startFocus"]
@@ -29,6 +53,9 @@ final class TomaUITests: XCTestCase {
         XCTAssertFalse(start.isEnabled)
         app.activate()
         press(field)
+        #if os(macOS)
+        if app.state != .runningForeground { app.activate(); press(field) }
+        #endif
         field.typeText(name)
         XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         if start.isHittable {
@@ -56,11 +83,16 @@ final class TomaUITests: XCTestCase {
             press(button)
         }
         XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        #if os(macOS)
+        // Closing the feedback window can return focus to another app.
+        app.activate()
+        #endif
     }
 
     @MainActor
     private func openTimeline(in app: XCUIApplication) {
         #if os(macOS)
+        app.activate()
         press(app.staticTexts.matching(identifier: "时间轴").firstMatch)
         #else
         // iPad can present the same destination in its tab bar or sidebar.
@@ -148,7 +180,7 @@ final class TomaUITests: XCTestCase {
             app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaDeadlineFixture", mode]
             app.launch()
             XCTAssertTrue(app.staticTexts["Deadline"].waitForExistence(timeout: 12))
-            let banner = rest ? "休息时间已到，准备好后点「继续 Session」" : "已达目标，专注仍在计时"
+            let banner = rest ? "休息时间已到，准备好后点「继续专注」" : "已达目标，专注仍在计时"
             XCTAssertTrue(app.staticTexts[banner].waitForExistence(timeout: 14))
             XCTAssertTrue(app.staticTexts[banner].waitForNonExistence(timeout: 6))
             XCTAssertTrue(app.staticTexts[rest ? "短休息" : "已达目标 · 继续专注"].exists)
@@ -193,10 +225,82 @@ final class TomaUITests: XCTestCase {
         let count = items.matching(identifier: "sessionCount").firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         let text = [count.label, count.value as? String ?? ""]
-        XCTAssertTrue(text.contains(where: { $0.contains("1 个 Session") }), "\(text)")
+        XCTAssertTrue(text.contains(where: { $0.contains("1 个事项") }), "\(text)")
         press(saved.firstMatch)
         XCTAssertTrue(app.staticTexts["完整番茄 0 个"].waitForExistence(timeout: 5)
                       || app.staticTexts["有效专注"].firstMatch.exists)
+    }
+
+    #if os(iOS)
+    /// Full flow with a fresh, local-only store. No time manipulation or seeded entries.
+    @MainActor
+    func testFocusFromLaunchThroughReviewAndResume() async throws {
+        let app = startSession(named: "Read a book")
+        let pause = app.buttons["pauseResume"]
+        try await Task.sleep(for: .seconds(2))
+        press(pause)
+        XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
+        press(pause)
+        try await Task.sleep(for: .seconds(1))
+        press(app.buttons["takeBreak"])
+        XCTAssertTrue(app.staticTexts["短休息"].waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(1))
+        press(app.buttons["continueSession"])
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(2))
+        press(app.buttons["finishSession"])
+        press(app.buttons["feedback-focused"].firstMatch)
+        let note = app.textViews["feedbackNote"].firstMatch
+        press(note)
+        note.typeText("Finished chapter one")
+        dismissFeedback(in: app)
+        openTimeline(in: app)
+        let row = app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch
+        press(row)
+        XCTAssertTrue(app.staticTexts["savedNote"].waitForExistence(timeout: 6))
+        press(app.buttons["library-pin"].firstMatch)
+        press(app.buttons["library-continue"].firstMatch)
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        try await Task.sleep(for: .seconds(2))
+        press(app.buttons["finishSession"])
+        dismissFeedback(in: app)
+        let stats = app.tabBars.buttons["统计"].firstMatch
+        press(stats.exists ? stats : app.descendants(matching: .any).matching(identifier: "统计").firstMatch)
+        try await Task.sleep(for: .seconds(2))
+    }
+    #endif
+
+    @MainActor
+    func testPinAndResumeSingleSessionAfterRelaunch() async throws {
+        let app = startSession(named: "Research")
+        try await Task.sleep(for: .milliseconds(1100))
+        finishAndOpenTimeline(in: app)
+        let items = app.descendants(matching: .any)
+        let row = items.matching(identifier: "historyEntry").firstMatch
+        press(row)
+        let pin = app.buttons["library-pin"].firstMatch
+        press(pin)
+        press(app.buttons["library-continue"].firstMatch)
+        XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Research"].firstMatch.exists)
+        try await Task.sleep(for: .milliseconds(1100))
+        press(app.buttons["finishSession"])
+        dismissFeedback(in: app)
+
+        // Same isolated store. Both visits and the pin must survive relaunch.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 12))
+        openTimeline(in: app)
+        let count = items.matching(identifier: "sessionCount").firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertTrue([count.label, count.value as? String ?? ""].contains { $0.contains("1 个事项") })
+        press(row)
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.value as? String == "已置顶" || pin.label == "取消置顶")
+        let visits = app.buttons.matching(identifier: "visitRow")
+        XCTAssertTrue(visits.element(boundBy: 1).waitForExistence(timeout: 6))
+        XCTAssertEqual(visits.count, 2)
     }
 
     @MainActor
@@ -205,8 +309,13 @@ final class TomaUITests: XCTestCase {
         let entry = app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 8))
         #if os(macOS)
+        app.activate()
+        guard entry.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            XCTFail("The timeline is obscured.")
+            return entry
+        }
         entry.rightClick()
-        press(app.menuItems["删除 Session…"].firstMatch)
+        press(app.menuItems["删除事项…"].firstMatch)
         #else
         entry.swipeLeft()
         press(app.buttons["删除"].firstMatch)
@@ -289,7 +398,8 @@ final class TomaUITests: XCTestCase {
 
         func navigate(to page: String) {
             #if os(macOS)
-            press(app.staticTexts.matching(identifier: page).firstMatch)
+            let label = app.staticTexts.matching(identifier: page).firstMatch
+            press(label.exists ? label : app.buttons[page].firstMatch)
             #else
             let tab = app.tabBars.buttons.matching(identifier: page).firstMatch
             press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: page).firstMatch)
@@ -304,6 +414,34 @@ final class TomaUITests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor
+    func testLanguageMenuChangesLiveAndSurvivesRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaSystemLanguage",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func navigate(_ title: String) {
+            let tab = app.tabBars.buttons[title].firstMatch
+            press(tab.exists ? tab : app.descendants(matching: .any).matching(identifier: title).firstMatch)
+        }
+        func choose(_ language: String) {
+            let picker = app.descendants(matching: .any).matching(identifier: "languagePreference").firstMatch
+            press(picker)
+            press(app.buttons[language].firstMatch)
+        }
+        navigate("Settings")
+        choose("简体中文")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "时间轴").firstMatch.waitForExistence(timeout: 6))
+        app.terminate()
+        app.launch()
+        navigate("设置")
+        choose("English")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "Timeline").firstMatch.waitForExistence(timeout: 6))
+        choose("System")
+        navigate("Focus")
+        XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testAppearanceSelectionSurvivesRelaunchAndReturnsToSystem() {
         let app = XCUIApplication()
@@ -388,7 +526,7 @@ final class TomaUITests: XCTestCase {
         perform("继续计时", windowButton: "pauseResume")
         XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
         XCTAssertFalse(tray.title.contains("暂停"))
-        perform("结束 Session", windowButton: "finishSession")
+        perform("结束专注", windowButton: "finishSession")
         dismissFeedback(in: app)
         XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
     }

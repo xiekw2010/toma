@@ -19,7 +19,7 @@ settings:
     DEVELOPMENT_TEAM: FPEU65948A
     TARGETED_DEVICE_FAMILY: "1,2"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "5"
+    CURRENT_PROJECT_VERSION: "7"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_EMIT_LOC_STRINGS: NO
 targets:
@@ -60,7 +60,7 @@ targets:
   TomaLiveActivity:
     type: app-extension
     platform: iOS
-    sources: [Shared, LiveActivity]
+    sources: [Shared, LiveActivity, Toma/Core/Language.swift, Toma/Localization]
     settings:
       base:
         APPLICATION_EXTENSION_API_ONLY: YES
@@ -75,6 +75,8 @@ targets:
       - Watch
       - WatchShared
       - Toma/Core/Session.swift
+      - Toma/Core/Language.swift
+      - Toma/Localization
       - Toma/Assets.xcassets
     settings:
       base:

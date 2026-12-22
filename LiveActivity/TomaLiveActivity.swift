@@ -5,6 +5,11 @@ import ActivityKit
 private typealias TimerContext = ActivityViewContext<TimerAttributes>
 
 private extension ActivityViewContext where Attributes == TimerAttributes {
+    // WidgetKit runs in a separate process. Each card carries its own preference.
+    var language: AppLanguage {
+        (state.language.flatMap(AppLanguage.init(rawValue:)) ?? .system).resolved
+    }
+
     var overdue: Bool {
         guard let deadline = state.deadline else { return false }
         return state.reachedGoal || isStale || deadline <= .now
@@ -12,10 +17,11 @@ private extension ActivityViewContext where Attributes == TimerAttributes {
 
     var title: String {
         switch state.phase {
-        case .running: overdue ? "已达目标" : "专注中"
-        case .paused: "已暂停"
-        case .resting: overdue ? "继续休息中" : (state.goal > 300 ? "长休息" : "短休息")
-        case .retry: "等待重新开始"
+        case .running: overdue ? language.text("已达目标", "Goal reached") : language.text("专注中", "Focusing")
+        case .paused: language.text("已暂停", "Paused")
+        case .resting where overdue: language.text("继续休息中", "Still on break")
+        case .resting: state.goal > 300 ? language.text("长休息", "Long break") : language.text("短休息", "Short break")
+        case .retry: language.text("等待重新开始", "Ready to restart")
         }
     }
 
@@ -54,7 +60,7 @@ private struct Clock: View {
             } else if let frozen = context.state.frozenTime {
                 Text(verbatim: frozen)
             } else {
-                Text(compact ? "待开始" : "—")
+                Text(compact ? context.language.text("待开始", "Ready") : "—")
             }
         }
         .font(.system(size: compact ? 15 : 32, weight: .semibold, design: .rounded))
@@ -63,6 +69,7 @@ private struct Clock: View {
         .minimumScaleFactor(0.65)
         .multilineTextAlignment(.trailing)
         .frame(width: compact ? 66 : 144, alignment: .trailing)
+        .environment(\.locale, context.language.locale)
     }
 }
 
@@ -99,7 +106,9 @@ private struct Status: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(context.title).font(.headline)
-                Text("第 \(context.state.round) 轮 · \(Int(context.state.goal / 60)) 分钟")
+                let round = context.state.round
+                let minutes = Int(context.state.goal / 60)
+                Text(context.language.text("第 \(round) 轮 · \(minutes) 分钟", "Round \(round) · \(minutes) min"))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.82))
             }

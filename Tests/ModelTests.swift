@@ -110,7 +110,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(model.saved?.completed, 2)
     }
 
-    func testTodayKeepsOvernightSessionOnItsStartDay() {
+    func testTodaySplitsOvernightSessionBeforeAndAfterFinish() {
         var model = Model()
         let midnight = utc.startOfDay(for: zero)
         let finish = midnight.addingTimeInterval(60)
@@ -119,10 +119,12 @@ final class ModelTests: XCTestCase {
         let yesterday = midnight.addingTimeInterval(-1)
         XCTAssertEqual(model.todayTotals(at: yesterday, calendar: utc).completed, 1)
         XCTAssertEqual(model.todayTotals(at: midnight, calendar: utc), FocusTotals())
+        let secondDay = FocusTotals(seconds: 60, completed: 0, sessions: 1)
+        XCTAssertEqual(model.todayTotals(at: finish, calendar: utc), secondDay)
         model.endSession(at: finish)
-        XCTAssertEqual(model.todayTotals(at: finish, calendar: utc), FocusTotals())
+        XCTAssertEqual(model.todayTotals(at: finish, calendar: utc), secondDay)
         XCTAssertEqual(model.todayTotals(at: yesterday, calendar: utc),
-                       FocusTotals(seconds: 1860, completed: 1, sessions: 1))
+                       FocusTotals(seconds: 1800, completed: 1, sessions: 1))
     }
 
     func testWindowNavigationAndDraftStayLocalWhileSessionAndSettingsAreShared() throws {

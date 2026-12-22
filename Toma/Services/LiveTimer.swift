@@ -16,7 +16,8 @@ extension TimerAttributes.ContentState {
             phase: phase, round: session.round, goal: session.goal, deadline: session.deadline,
             reachedGoal: session.ticking && session.elapsed(now) >= session.goal,
             frozenTime: phase == .paused ? session.timer(session.anchor) : nil,
-            frozenProgress: phase == .paused ? min(1, session.elapsed(session.anchor) / session.goal) : nil
+            frozenProgress: phase == .paused ? min(1, session.elapsed(session.anchor) / session.goal) : nil,
+            language: AppLanguage.preference.rawValue
         )
     }
 }

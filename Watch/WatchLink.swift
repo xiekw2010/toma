@@ -7,6 +7,7 @@ import WatchConnectivity
 @MainActor
 final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var snapshot: WatchSnapshot?
+    @Published private(set) var additional: [WatchShortcut] = []
     @Published private(set) var connected = false
     @Published private(set) var busy = false
     @Published var issue: String?
@@ -15,6 +16,10 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     private var pending: (id: UUID, action: WatchAction)?
     private var timeout: Task<Void, Never>?
     private var active = false
+
+    func showLess(pinned: Bool) {
+        additional.removeAll { $0.pinned == pinned }
+    }
 
     override init() {
         super.init()
@@ -57,12 +62,12 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
         guard connected, !busy else { return }
         // A newer push can arrive between rendering a button and its tap.
         guard revision == snapshot?.revision else {
-            issue = "计时状态已更新，请重试。"
+            issue = WatchIssue.stale.message
             return
         }
         if case .start(let name) = action,
            name.utf8.count > WatchSnapshot.titleByteLimit || name.count > WatchSnapshot.titleLimit {
-            issue = "专注名称太长，请缩短。"
+            issue = WatchIssue.longTitle.message
             return
         }
         if pending?.action == .refresh { clearPending() }
@@ -102,12 +107,21 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
         clearPending()
         guard let data, let result = try? PropertyListDecoder().decode(WatchReply.self, from: data) else {
             connected = false
-            if action != .refresh { issue = "未收到 iPhone 确认，请重连后核对计时。" }
+            if action != .refresh {
+                issue = tr("未收到 iPhone 确认，请重连后核对计时。", "No reply from your iPhone. Reconnect and check the timer.")
+            }
             return
         }
         accept(result.snapshot)
+        if case .more(let cursor) = action, let page = result.additional,
+           snapshot?.revision == result.snapshot.revision, let pinned = page.first?.pinned,
+           ((result.snapshot.shortcuts ?? []) + additional).last(where: { $0.pinned == pinned })?.id == cursor {
+            additional += page
+        }
         connected = session.isReachable
-        if let error = result.error { issue = error }
+        if let error = result.error {
+            issue = result.errorCode.flatMap(WatchIssue.init(rawValue:))?.message ?? error
+        }
     }
 
     private func receive(_ data: Data?, live: Bool = false) {
@@ -121,6 +135,11 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
 
     private func accept(_ next: WatchSnapshot) {
         if let current = snapshot, current.timestamp >= next.timestamp { return }
+        if let raw = next.language, let language = AppLanguage(rawValue: raw), language != AppLanguage.preference {
+            AppLanguage.preference = language
+            issue = nil
+        }
+        if snapshot?.revision != next.revision { additional = [] }
         snapshot = next
     }
 

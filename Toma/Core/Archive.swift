@@ -41,11 +41,30 @@ private struct FinishedSession: Codable, Equatable, Sendable {
 private struct FeedbackRecord: Codable, Equatable, Sendable {
     var mood = Versioned<FocusMood?>(value: nil, revision: .initial)
     var note = Versioned(value: "", revision: .initial)
+    var goal: Versioned<String>?
 
-    var value: SessionFeedback { SessionFeedback(mood: mood.value, note: note.value) }
+    var value: SessionFeedback { SessionFeedback(mood: mood.value, note: note.value, goal: goal?.value ?? "") }
 
     func merged(with other: Self) -> Self {
-        Self(mood: mood.newer(other.mood), note: note.newer(other.note))
+        Self(mood: mood.newer(other.mood), note: note.newer(other.note), goal: latest(goal, other.goal))
+    }
+}
+
+private func latest<T>(_ lhs: Versioned<T>?, _ rhs: Versioned<T>?) -> Versioned<T>? {
+    guard let lhs, let rhs else { return lhs ?? rhs }
+    return lhs.newer(rhs)
+}
+
+private struct LibraryRecord: Codable, Equatable, Sendable {
+    var name: Versioned<String>?
+    var placement: Versioned<SessionPlacement>?
+
+    func merged(with other: Self) -> Self {
+        Self(name: latest(name, other.name), placement: latest(placement, other.placement))
+    }
+
+    var value: SessionOrganization {
+        SessionOrganization(name: name?.value, placement: placement?.value ?? .recent)
     }
 }
 
@@ -64,8 +83,31 @@ struct Archive: Codable, Equatable, Sendable {
     private var feedbackRecords: [String: FeedbackRecord]?
     private(set) var minutes = Versioned(value: 25, revision: .initial)
     private(set) var remind = Versioned(value: true, revision: .initial)
+    private var libraryRecords: [UUID: LibraryRecord]?
+    // Store only identities of deleted groups. A new, previously unseen visit
+    // from an offline device becomes its own Session rather than reviving one.
+    private var retired: Set<UUID>?
+
+    var organization: [UUID: SessionOrganization] {
+        (libraryRecords ?? [:]).mapValues(\.value)
+    }
+
+    var currentSession: Session? {
+        guard var value = active?.value else { return nil }
+        if retired?.contains(value.sessionID) == true { value.parentID = nil }
+        value.name = libraryRecords?[value.sessionID]?.name?.value ?? value.name
+        return value
+    }
+
+    private func resolved(_ entry: Entry) -> Entry {
+        var value = entry
+        if retired?.contains(entry.sessionID) == true { value.parentID = nil }
+        value.name = libraryRecords?[value.sessionID]?.name?.value ?? entry.name
+        return value
+    }
+
     var history: [Entry] {
-        finished.values.compactMap(\.value).sorted {
+        finished.values.compactMap(\.value).map(resolved).sorted {
             $0.date == $1.date ? $0.id.uuidString < $1.id.uuidString : $0.date > $1.date
         }
     }
@@ -87,6 +129,21 @@ struct Archive: Codable, Equatable, Sendable {
         if new.remind != old.remind {
             remind = Versioned(value: new.remind, revision: remind.revision.next(now))
         }
+        if old.organization != new.organization {
+            version = 4
+            if libraryRecords == nil { libraryRecords = [:] }
+            for (id, item) in new.organization where item != old.organization[id] {
+                var record = libraryRecords?[id] ?? LibraryRecord()
+                if let name = item.name, name != record.name?.value {
+                    record.name = Versioned(value: name, revision: (record.name?.revision ?? .initial).next(now))
+                }
+                if item.placement != record.value.placement {
+                    record.placement = Versioned(value: item.placement, revision: (record.placement?.revision ?? .initial).next(now))
+                }
+                libraryRecords?[id] = record
+            }
+        }
+        if new.live.parentID != nil { version = 4 }
         guard old.live != new.live, !old.live.idle || !new.live.idle else { return }
         let revision = max(slot, lastSessionEdit ?? .initial).next(now)
         lastSessionEdit = revision
@@ -112,7 +169,7 @@ struct Archive: Codable, Equatable, Sendable {
     }
 
     private mutating func store(_ record: FeedbackRecord, for key: String) {
-        version = 3
+        version = max(version, record.goal == nil ? 3 : 4)
         if feedbackRecords == nil { feedbackRecords = [:] }
         feedbackRecords?[key] = record
     }
@@ -128,13 +185,16 @@ struct Archive: Codable, Equatable, Sendable {
         if record.note.value != value.note {
             record.note = Versioned(value: value.note, revision: record.note.revision.next(now))
         }
+        if record.value.goal != value.goal {
+            record.goal = Versioned(value: value.goal, revision: (record.goal?.revision ?? .initial).next(now))
+        }
         store(record, for: key)
         return true
     }
 
     mutating func deleteEntry(_ entry: Entry, now: Date = .now) -> Bool {
         let key = entry.id.uuidString
-        guard let record = finished[key], record.value == entry else { return false }
+        guard let record = finished[key], record.value.map(resolved) == entry else { return false }
         // Old clients must not rewrite the archive without the deletion flag.
         version = max(version, 2)
         finished[key] = FinishedSession(value: nil, revision: record.revision.next(now), deleted: true)
@@ -143,9 +203,23 @@ struct Archive: Codable, Equatable, Sendable {
         return true
     }
 
+    mutating func retireSession(_ id: UUID) {
+        version = 4
+        if retired == nil { retired = [] }
+        retired?.insert(id)
+        libraryRecords?[id] = nil
+        if libraryRecords?.isEmpty == true { libraryRecords = nil }
+    }
+
     func merged(with other: Archive) -> Archive {
         var combined = self
         combined.version = max(version, other.version)
+        let deleted = (retired ?? []).union(other.retired ?? [])
+        combined.retired = deleted.isEmpty ? nil : deleted
+        var library = libraryRecords ?? [:]
+        library.merge(other.libraryRecords ?? [:]) { $0.merged(with: $1) }
+        library = library.filter { !deleted.contains($0.key) }
+        combined.libraryRecords = library.isEmpty ? nil : library
         combined.minutes = minutes.newer(other.minutes)
         combined.remind = remind.newer(other.remind)
         combined.finished.merge(other.finished) { $0.merged(with: $1) }
@@ -166,7 +240,10 @@ struct Archive: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard (1...3).contains(version), (1...180).contains(minutes.value) else { throw StoreError.unreadable }
+        guard (1...4).contains(version), (1...180).contains(minutes.value) else { throw StoreError.unreadable }
+        guard version >= 4 || (retired == nil && libraryRecords == nil && active?.value.parentID == nil),
+              libraryRecords?.keys.contains(where: { retired?.contains($0) == true }) != true
+        else { throw StoreError.unreadable }
         for (key, record) in finished {
             guard UUID(uuidString: key)?.uuidString == key,
                   record.value == nil || record.value?.id.uuidString == key,

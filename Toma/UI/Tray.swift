@@ -12,9 +12,9 @@ struct TrayLabel: View {
         let name = String(live.name.prefix(14)) + (live.name.count > 14 ? "…" : "")
         let prefix: String
         switch live.phase {
-        case .resting: prefix = "休息 · "
-        case .paused: prefix = "暂停 · "
-        case .retry: prefix = "待继续 · "
+        case .resting: prefix = tr("休息 · ", "Break · ")
+        case .paused: prefix = tr("暂停 · ", "Paused · ")
+        case .retry: prefix = tr("待继续 · ", "Ready · ")
         default: prefix = ""
         }
         return "\(prefix)\(name)  \(live.timer(date))"
@@ -154,6 +154,10 @@ struct TrayLabel: View {
                         do { try await Task.sleep(for: .seconds(1)) } catch { return }
                     }
                 }
+                // Paused and waiting timers have no tick to refresh the title.
+                .onChange(of: AppLanguage.current) {
+                    snapshot = Self.image(for: live, date: .now)
+                }
                 .onDisappear { snapshot = nil }
         }
     }
@@ -166,7 +170,8 @@ private struct TrayToday: View {
     @State private var now = Date.now
 
     var body: some View {
-        Text("今日专注  \(duration(model.todayTotals(at: now).seconds))")
+        let total = duration(model.todayTotals(at: now).seconds)
+        Text(tr("今日专注  \(total)", "Focus today  \(total)"))
             .task(id: model.live) {
                 while !Task.isCancelled {
                     now = .now
@@ -187,6 +192,66 @@ struct Tray: View {
         openWindow(id: "toma")
         NSApp.activate()
     }
+
+    private func select(_ item: SessionItem, from expected: Session) {
+        guard live == expected, model.library.contains(item) else { return }
+        if !expected.idle {
+            if expected.sessionID == item.id {
+                open(.focus)
+                return
+            }
+            // A MenuBarExtra can be the only UI left after closing all windows.
+            let alert = NSAlert()
+            alert.messageText = tr("切换到「\(item.name)」？", "Switch to “\(item.name)”?")
+            alert.informativeText = tr("「\(expected.name)」的有效专注会自动保存。没有有效专注时不新增记录。",
+                                       "Your focus time on “\(expected.name)” will be saved automatically. No entry is added without focus time.")
+            alert.addButton(withTitle: tr("结束并切换", "End and Switch"))
+            alert.addButton(withTitle: tr("取消", "Cancel")).keyEquivalent = "\u{1b}"
+            NSApp.activate()
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            // The phone may have changed the active visit or the destination
+            // while the modal run loop was processing events.
+            guard live == expected, model.library.contains(item) else { return }
+        }
+        model.resumeSession(item.id)
+    }
+
+    @ViewBuilder
+    private func shortcuts(_ title: String, items: [SessionItem]) -> some View {
+        if !items.isEmpty {
+            let expected = live
+            let names = Dictionary(items.map { ($0.name, 1) }, uniquingKeysWith: +)
+            Menu(title) {
+                shortcutRows(items.prefix(5), names: names, expected: expected)
+                if items.count > 5 {
+                    Divider()
+                    Menu(tr("显示更多", "Show More")) {
+                        shortcutRows(items.dropFirst(5), names: names, expected: expected)
+                    }
+                }
+            }
+        }
+    }
+
+    private func shortcutRows(_ items: ArraySlice<SessionItem>, names: [String: Int],
+                              expected: Session) -> some View {
+        ForEach(items) { item in
+            let isCurrent = !expected.idle && expected.sessionID == item.id
+            let label = names[item.name] == 1 ? item.name
+                : item.name + " · " + item.lastUsed.formatted(
+                    .dateTime.month(.defaultDigits).day().hour().minute().locale(AppLanguage.current.locale))
+            Button {
+                select(item, from: expected)
+            } label: {
+                Label {
+                    Text(verbatim: label)
+                } icon: {
+                    Image(systemName: isCurrent ? "timer" : "play.fill")
+                }
+            }
+        }
+    }
+
     var body: some View {
         if let warning = model.storageWarning {
             Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -195,50 +260,61 @@ struct Tray: View {
         }
         TrayToday(model: model)
         Divider()
-        Button("打开 Toma", systemImage: "macwindow") { open(.focus) }
+        Button(tr("打开 Toma", "Open Toma"), systemImage: "macwindow") { open(.focus) }
+        if live.idle {
+            Button(tr("新建专注", "New Session"), systemImage: "plus") { open(.focus) }
+        } else {
+            timerControls
+        }
+        let items = model.library.filter { !$0.archived }
+        if !items.isEmpty {
+            Divider()
+            shortcuts(tr("已置顶", "Pinned"), items: items.filter(\.pinned))
+            shortcuts(tr("最近专注", "Recent Sessions"), items: items.filter { !$0.pinned })
+        }
         Divider()
-        Button("开始专注", systemImage: "play.fill") { open(.focus) }.disabled(!live.idle)
+        Button(tr("查看统计", "Show Stats"), systemImage: "chart.bar.fill") { open(.stats) }.keyboardShortcut(
+            "a", modifiers: [.shift, .command])
+        Button(tr("设置…", "Settings…"), systemImage: "gearshape") { open(.settings) }.keyboardShortcut(",")
+        Divider()
+        Button(tr("退出 Toma", "Quit Toma")) { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+
+    @ViewBuilder private var timerControls: some View {
+        Divider()
         if live.resting || live.phase == .retry {
             Button(
-                live.resting ? "继续 Session" : "重新开始本轮",
+                live.resting ? tr("继续专注", "Resume Focus") : tr("重新开始本轮", "Restart Round"),
                 systemImage: live.resting ? "play.fill" : "arrow.clockwise"
             ) {
                 model.continueSession()
             }
         } else {
             Button(
-                live.phase == .paused ? "继续计时" : "暂停计时",
+                live.phase == .paused ? tr("继续计时", "Resume Timer") : tr("暂停计时", "Pause Timer"),
                 systemImage: live.phase == .paused ? "play.fill" : "pause.fill"
             ) { model.live.pauseOrResume() }
             .disabled(!live.inRound)
         }
         Divider()
-        Button("减少 5 分钟", systemImage: "minus") { model.adjust(-5) }.disabled(!live.inRound || live.target <= 5)
-        Button("增加 5 分钟", systemImage: "plus") { model.adjust(5) }.disabled(!live.inRound || live.target > 175)
+        Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") { model.adjust(-5) }
+            .disabled(!live.inRound || live.target <= 5)
+        Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") { model.adjust(5) }
+            .disabled(!live.inRound || live.target > 175)
         Divider()
-        Button("休息", systemImage: "cup.and.saucer.fill") { model.live.takeBreak() }.disabled(!live.inRound)
+        Button(tr("休息", "Take a Break"), systemImage: "cup.and.saucer.fill") { model.live.takeBreak() }.disabled(!live.inRound)
         let currentID = live.id
-        Button("结束 Session", systemImage: "stop.fill") {
+        Button(tr("结束专注", "End Session"), systemImage: "stop.fill") {
             guard let entry = store.finishSession(currentID) else { return }
             openWindow.openFeedback(for: entry.id, in: store)
             NSApp.activate()
         }.disabled(live.idle)
-        Button("重复上次专注", systemImage: "repeat") {
-            if let entry = model.entries.max(by: { $0.end < $1.end }) {
-                model.draft = entry.name
-                model.startSession()
-            }
-        }.disabled(!live.idle || model.entries.isEmpty)
         let attempt = live
-        Menu("放弃本轮", systemImage: "trash") {
-            Button("放弃本轮并保留 Session", role: .destructive) { model.discardRound(ifUnchanged: attempt) }
+        Menu(tr("放弃本轮", "Discard Round"), systemImage: "trash") {
+            Button(tr("仅放弃本轮，保留事项", "Discard Round and Keep Session"), role: .destructive) {
+                model.discardRound(ifUnchanged: attempt)
+            }
         }.disabled(!live.inRound)
-        Divider()
-        Button("查看统计", systemImage: "chart.bar.fill") { open(.stats) }.keyboardShortcut(
-            "a", modifiers: [.shift, .command])
-        Button("设置…", systemImage: "gearshape") { open(.settings) }.keyboardShortcut(",")
-        Divider()
-        Button("退出 Toma") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 #endif

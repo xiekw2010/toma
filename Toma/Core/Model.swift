@@ -5,9 +5,9 @@ enum AppAppearance: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .light: "浅色"
-        case .dark: "深色"
-        case .system: "跟随系统"
+        case .light: tr("浅色", "Light")
+        case .dark: tr("深色", "Dark")
+        case .system: tr("跟随系统", "System")
         }
     }
 
@@ -27,6 +27,7 @@ nonisolated enum FocusMood: String, CaseIterable, Codable, Sendable {
 nonisolated struct SessionFeedback: Codable, Equatable, Sendable {
     var mood: FocusMood? = nil
     var note = ""
+    var goal = ""
 
     // Only compact the list preview. Editing and detail keep the original paragraphs.
     var summaryPreview: String? {
@@ -40,31 +41,50 @@ enum SyncState: Equatable {
 
     var title: String {
         switch self {
-        case .local: "仅存于本机"
-        case .connecting: "正在同步…"
-        case .current: "iCloud 已同步"
-        case .pending: "等待同步"
-        case .serverError: "iCloud 暂不可用"
-        case .unavailable: "iCloud 不可用"
-        case .otherAccount: "iCloud 账户已更换"
-        case .damaged: "同步已暂停"
-        case .quota: "iCloud 空间不足"
-        case .setup: "iCloud 未配置"
+        case .local: tr("仅存于本机", "On this device only")
+        case .connecting: tr("正在同步…", "Syncing…")
+        case .current: tr("iCloud 已同步", "Synced with iCloud")
+        case .pending: tr("等待同步", "Waiting to sync")
+        case .serverError: tr("iCloud 暂不可用", "iCloud temporarily unavailable")
+        case .unavailable: tr("iCloud 不可用", "iCloud unavailable")
+        case .otherAccount: tr("iCloud 账户已更换", "iCloud account changed")
+        case .damaged: tr("同步已暂停", "Sync paused")
+        case .quota: tr("iCloud 空间不足", "iCloud storage full")
+        case .setup: tr("iCloud 未配置", "iCloud not set up")
         }
     }
 
     var detail: String {
         switch self {
-        case .local: "记录保留在这台设备上。开启后会合并已有记录。"
-        case .connecting: "正在核对个人 iCloud 中的专注记录。"
-        case .current: "已与个人 iCloud 中的当前 Session、专注记录和计时设置同步。"
-        case .serverError: "iCloud 服务暂时无法处理同步请求。记录已保存在本机，稍后会自动重试。"
-        case .pending: "暂时无法连接 iCloud，恢复连接后会自动重试。"
-        case .unavailable: "请检查系统设置中的 iCloud 登录状态。你仍然可以在本机专注。"
-        case .otherAccount: "为保护隐私，已停止上传。请在系统设置中切回原 iCloud 账户。"
-        case .damaged: "无法读取记录。为保留原数据，已暂停同步。请检查应用版本和本机空间。"
-        case .quota: "请腾出 iCloud 存储空间。本机计时不受影响。"
-        case .setup: "当前安装版本无法使用 iCloud。你仍然可以在本机专注。"
+        case .local:
+            tr("记录保留在这台设备上。开启后会合并已有记录。",
+               "Your records stay on this device. Turning on sync merges them with your iCloud records.")
+        case .connecting:
+            tr("正在核对个人 iCloud 中的专注记录。", "Checking your focus history in iCloud.")
+        case .current:
+            tr("当前事项、专注记录和计时设置已与个人 iCloud 同步。",
+               "Your current session, focus history and timer settings are up to date in iCloud.")
+        case .serverError:
+            tr("iCloud 服务暂时无法处理同步请求。记录已保存在本机，稍后会自动重试。",
+               "iCloud can’t sync right now. Your records are saved on this device. Toma will try again later.")
+        case .pending:
+            tr("暂时无法连接 iCloud，恢复连接后会自动重试。",
+               "Toma will try again when it can reconnect to iCloud.")
+        case .unavailable:
+            tr("请检查系统设置中的 iCloud 登录状态。你仍然可以在本机专注。",
+               "Check that you’re signed in to iCloud in Settings. You can still focus on this device.")
+        case .otherAccount:
+            tr("为保护隐私，已停止上传。请在系统设置中切回原 iCloud 账户。",
+               "Uploads have stopped to protect your privacy. Switch back to your original iCloud account in Settings.")
+        case .damaged:
+            tr("无法读取记录。为保留原数据，已暂停同步。请检查应用版本和本机空间。",
+               "Toma can’t read your records. Sync is paused to protect your data. Check your app version and available storage.")
+        case .quota:
+            tr("请腾出 iCloud 存储空间。本机计时不受影响。",
+               "Free up some space in iCloud. The timer still works on this device.")
+        case .setup:
+            tr("当前安装版本无法使用 iCloud。你仍然可以在本机专注。",
+               "This version of Toma can’t use iCloud. You can still focus on this device.")
         }
     }
     var icon: String {
@@ -112,6 +132,7 @@ struct Model: Equatable {
     var minutes = 25
     var live = Session()
     var entries: [Entry] = []
+    var organization: [UUID: SessionOrganization] = [:]
     var feedback: [UUID: SessionFeedback] = [:]
     var cloud = true
     var showCloud = false
@@ -128,20 +149,21 @@ struct Model: Equatable {
     var syncIcon: String { syncState.icon }
     var title: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     var accent: Color { live.resting ? .tea : .tomato }
-    var today: [Entry] { savedEntries(on: .now, calendar: .current) }
     var currentGoal: Int { live.idle ? minutes : live.target }
 
-    private func savedEntries(on date: Date, calendar: Calendar) -> [Entry] {
-        guard let day = calendar.dateInterval(of: .day, for: date) else { return [] }
-        return entries.filter { $0.date >= day.start && $0.date < day.end }
-    }
-
-    func todayTotals(at date: Date, calendar: Calendar = .current) -> FocusTotals {
-        let saved = savedEntries(on: date, calendar: calendar)
-        let totals = saved.reduce(FocusTotals()) { $0 + $1.totals }
-        guard !live.idle, calendar.isDate(live.origin, inSameDayAs: date),
-              !saved.contains(where: { $0.id == live.id }) else { return totals }
-        return totals + live.focusTotals(at: date)
+    /// Continuing a finished timer creates a new visit. Keeping the previous
+    /// saved value through a switch lets Archive commit both changes together.
+    mutating func resumeSession(_ id: UUID, at date: Date = .now) {
+        guard let item = library.first(where: { $0.id == id }) else { return }
+        tab = .focus
+        guard live.idle || live.sessionID != id else { return }
+        guard let latest = item.entries.first else { return }
+        if !live.idle { endSession(at: date) } else { saved = nil }
+        if item.archived { organization[id, default: SessionOrganization()].placement = .recent }
+        live = Session(phase: .running, name: item.name, origin: date,
+                       target: latest.lastGoal ?? minutes, parentID: id,
+                       startingRound: (item.entries.map(\.lastRound).max() ?? 0) + 1)
+        draft = ""
     }
 
     mutating func startSession(at date: Date = .now) {
@@ -159,7 +181,7 @@ struct Model: Equatable {
         draft = ""
     }
     mutating func continueSession(at date: Date = .now) {
-        if live.resting { live.target = minutes }
+        if live.resting { live.target = live.configuredMinutes ?? minutes }
         live.start(at: date)
     }
     mutating func discardRound(ifUnchanged expected: Session, at date: Date = .now) {
@@ -177,9 +199,10 @@ struct Model: Equatable {
     mutating func apply(_ archive: Archive) {
         minutes = archive.minutes.value
         remind = archive.remind.value
-        let newLive = archive.active?.value ?? Session(target: minutes)
+        let newLive = archive.currentSession ?? Session(target: minutes)
         if live.id != newLive.id { draft = ""; saved = nil }
         live = newLive
+        organization = archive.organization
         entries = archive.history
         feedback = archive.feedback
         if let saved, !entries.contains(where: { $0.id == saved.id }) { self.saved = nil }

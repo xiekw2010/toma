@@ -77,7 +77,7 @@ final class Store: ObservableObject {
             file = try disk.load()
         } catch {
             readable = false
-            model.storageWarning = "读取记录失败，已保护原文件。当前操作暂时只保留在内存中。"
+            model.storageWarning = tr("读取记录失败，已保护原文件。当前操作暂时只保留在内存中。", "Couldn’t read your records. The original file is safe. Changes are only in memory.")
         }
         if service == nil { file.cloudEnabled = false }
         model.cloud = file.cloudEnabled
@@ -107,7 +107,7 @@ final class Store: ObservableObject {
         let previous = model
         let soundChanged = previous.soundEnabled != new.soundEnabled
         let sharedChange = previous.live != new.live || previous.minutes != new.minutes ||
-            previous.remind != new.remind || previous.cloud != new.cloud
+            previous.remind != new.remind || previous.cloud != new.cloud || previous.organization != new.organization
         let localChange = soundChanged || previous.showFeedback != new.showFeedback ||
             previous.appearance != new.appearance
         guard sharedChange || localChange else {
@@ -116,7 +116,15 @@ final class Store: ObservableObject {
         }
         file.archive.update(from: previous, to: new, now: now)
         var next = new
-        if new.showFeedback, !previous.live.idle, new.live.idle,
+        // No history remains if a first attempt was pinned or renamed and
+        // then discarded. Do not retain its name as orphaned metadata.
+        if !previous.live.idle, previous.live.id != new.live.id,
+           new.organization[previous.live.sessionID] != nil,
+           !new.entries.contains(where: { $0.sessionID == previous.live.sessionID }) {
+            file.archive.retireSession(previous.live.sessionID)
+            next.organization[previous.live.sessionID] = nil
+        }
+        if new.showFeedback, !previous.live.idle, new.live.id != previous.live.id,
            let entry = new.saved, entry.id == previous.live.id,
            let initial = file.archive.seedFeedback(for: entry.id) {
             // Save the default with the Session so closing the sheet/window
@@ -126,7 +134,7 @@ final class Store: ObservableObject {
         model = next
         #if os(iOS)
         if new.live != previous.live { liveTimer?.reconcile(new.live) }
-        if new.live != previous.live || new.minutes != previous.minutes || new.remind != previous.remind {
+        if new.live != previous.live || new.minutes != previous.minutes || new.remind != previous.remind || new.organization != previous.organization {
             watchLink?.publish()
         }
         #endif
@@ -198,6 +206,27 @@ final class Store: ObservableObject {
             if model.entries.contains(where: { $0.id == entry.id }) { throw StoreError.entryChanged }
             return // Already deleted in another window.
         }
+        let id = entry.sessionID
+        if !model.entries.contains(where: { $0.sessionID == id && $0.id != entry.id }),
+           model.live.idle || model.live.sessionID != id {
+            updated.archive.retireSession(id)
+        }
+        try commitDeletion(updated)
+    }
+
+    func deleteSession(_ item: SessionItem) throws {
+        guard readable else { throw StoreError.unreadable }
+        guard model.live.idle || model.live.sessionID != item.id,
+              model.library.first(where: { $0.id == item.id }) == item else { throw StoreError.entryChanged }
+        var updated = file
+        for entry in item.entries {
+            guard updated.archive.deleteEntry(entry) else { throw StoreError.entryChanged }
+        }
+        updated.archive.retireSession(item.id)
+        try commitDeletion(updated)
+    }
+
+    private func commitDeletion(_ updated: DeviceFile) throws {
         try disk.save(updated)
         file = updated
         var next = model
@@ -207,6 +236,9 @@ final class Store: ObservableObject {
             next.syncState = next.cloud ? .connecting : .local
         }
         model = next
+        #if os(iOS)
+        watchLink?.publish()
+        #endif
         requestSync()
     }
 
@@ -218,7 +250,7 @@ final class Store: ObservableObject {
             if model.storageWarning != nil { model.storageWarning = nil }
             return true
         } catch {
-            model.storageWarning = "保存失败，请检查本机存储空间。本次更改暂时只保留在内存中。"
+            model.storageWarning = tr("保存失败，请检查本机存储空间。本次更改暂时只保留在内存中。", "Couldn’t save changes. Check your available storage. Changes are only in memory.")
             model.syncState = .damaged
             return false
         }
@@ -229,6 +261,16 @@ final class Store: ObservableObject {
         await reminders?.hasDesktopBanner(for: deadline) == true
     }
     #endif
+
+    func setLanguage(_ value: AppLanguage) {
+        guard AppLanguage.preference != value else { return }
+        AppLanguage.preference = value
+        updateAlarm(ask: false)
+        #if os(iOS)
+        liveTimer?.reconcile(model.live)
+        watchLink?.publish(force: true)
+        #endif
+    }
 
     private func updateAlarm(ask: Bool) {
         reminders?.reconcile(deadline: model.live.deadline, resting: model.live.resting,
