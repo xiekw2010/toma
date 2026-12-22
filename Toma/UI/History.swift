@@ -390,12 +390,18 @@ struct SessionDetail: View {
         let item = model.library.first { $0.id == id }
         Group {
             if let item {
+                #if os(macOS)
+                GeometryReader { pane in
+                    // Keep the list's native insets and give the whole detail column room.
+                    visits(item)
+                        .safeAreaPadding(.horizontal, pane.size.width < 600 ? 8 : 16)
+                }
+                #else
                 visits(item)
-                    #if os(iOS)
                     .toolbar {
                         ToolbarItemGroup(placement: .primaryAction) { actions(item) }
                     }
-                    #endif
+                #endif
             } else {
                 Color.clear
             }
