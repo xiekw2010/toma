@@ -16,6 +16,7 @@ final class Store: ObservableObject {
     private let reminders: Reminders?
     #if os(iOS)
     private var liveTimer: LiveTimer?
+    private var watchLink: PhoneWatchLink?
     #endif
     private var file = DeviceFile()
     private var readable = true
@@ -38,6 +39,9 @@ final class Store: ObservableObject {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-TomaUITest"), i + 1 < args.count, let run = UUID(uuidString: args[i + 1]) {
             self.init(disk: DiskStore(url: URL.temporaryDirectory.appendingPathComponent("test-\(run).plist")))
+            #if os(iOS)
+            if args.contains("-TomaPairWatch") { watchLink = PhoneWatchLink(store: self) }
+            #endif
             // Begin an isolated UI test close to a real deadline. Neither the
             // wall clock nor the production interval or reminder code changes.
             if model.live.idle, let fixture = args.firstIndex(of: "-TomaDeadlineFixture"),
@@ -61,6 +65,7 @@ final class Store: ObservableObject {
                   service: PrivateCloud(), reminders: Reminders())
         #if os(iOS)
         liveTimer = LiveTimer()
+        watchLink = PhoneWatchLink(store: self)
         #endif
     }
 
@@ -90,6 +95,11 @@ final class Store: ObservableObject {
         var next = model
         next.endSession(at: date)
         replace(next, now: date)
+        #if os(iOS)
+        if model.saved?.id == id, model.storageWarning == nil, model.remind, model.soundEnabled {
+            reminders?.playCompletion()
+        }
+        #endif
         return model.showFeedback && model.storageWarning == nil ? model.saved : nil
     }
 
@@ -116,6 +126,9 @@ final class Store: ObservableObject {
         model = next
         #if os(iOS)
         if new.live != previous.live { liveTimer?.reconcile(new.live) }
+        if new.live != previous.live || new.minutes != previous.minutes || new.remind != previous.remind {
+            watchLink?.publish()
+        }
         #endif
         file.cloudEnabled = new.cloud
         file.soundEnabled = new.soundEnabled
@@ -228,6 +241,7 @@ final class Store: ObservableObject {
         if !active { flushFeedback() }
         #if os(iOS)
         liveTimer?.setForeground(active, session: model.live)
+        if active { watchLink?.publish() }
         #endif
         refresh?.cancel()
         if model.storageWarning != nil && readable { persist() }
@@ -308,6 +322,7 @@ final class Store: ObservableObject {
                 model.apply(merged)
                 #if os(iOS)
                 liveTimer?.reconcile(model.live)
+                watchLink?.publish()
                 #endif
                 updateAlarm(ask: false)
                 guard persist() else { return }

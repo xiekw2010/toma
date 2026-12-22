@@ -1,7 +1,8 @@
+import AVFoundation
 import Foundation
 import UserNotifications
-#if os(macOS)
-import AVFoundation
+#if os(iOS)
+import UIKit
 #endif
 
 struct DeadlineReminder: Equatable {
@@ -46,6 +47,8 @@ struct DeadlineReminder: Equatable {
         content.threadIdentifier = Self.identifier
         #else
         if let soundName {
+            content.userInfo["tomaChime"] = soundName
+            content.userInfo["tomaDeadline"] = deadline.timeIntervalSinceReferenceDate
             content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundName))
         }
         #endif
@@ -61,6 +64,21 @@ struct DeadlineReminder: Equatable {
         return request.content.sound == nil ? [] : [.sound]
         #endif
     }
+
+    #if os(iOS)
+    // The system handles locked/background delivery. In an active scene
+    // suppress the notification sound only after the bundled chime starts.
+    @MainActor
+    func present(_ request: UNNotificationRequest, play: (URL) -> Bool) -> UNNotificationPresentationOptions {
+        guard Self.owns(request.identifier), request.content.sound != nil,
+              let name = soundName, request.content.userInfo["tomaChime"] as? String == name,
+              request.content.userInfo["tomaDeadline"] as? Double == deadline.timeIntervalSinceReferenceDate
+        else { return [] }
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil), play(url)
+        else { return [.sound] }
+        return []
+    }
+    #endif
 }
 
 /// Keep permission prompts and scheduling outside the timer state machine.
@@ -71,9 +89,9 @@ protocol ReminderCenter {
     func schedule(_ alarm: DeadlineReminder) async throws
     func cancel()
     func cancelPendingOnLaunch() async
+    func playSound(at url: URL) -> Bool
     #if os(macOS)
     func canPresentBanner() async -> Bool
-    func playSound(at url: URL) -> Bool
     #endif
 }
 
@@ -81,21 +99,30 @@ protocol ReminderCenter {
 private final class LocalReminderCenter: NSObject, ReminderCenter, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     private var latestID = DeadlineReminder.identifier
-    #if os(macOS)
     private var player: AVAudioPlayer?
+    #if os(iOS)
+    private var activeAlarm: DeadlineReminder?
+    #else
 
     func canPresentBanner() async -> Bool {
         let settings = await center.notificationSettings()
         return settings.authorizationStatus == .authorized &&
             settings.alertSetting == .enabled && settings.alertStyle != .none
     }
+    #endif
 
     func playSound(at url: URL) -> Bool {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState == .active else { return false }
+        // Finishing while the deadline chime is playing should leave it intact.
+        if player?.isPlaying == true { return true }
+        do { try AVAudioSession.sharedInstance().setCategory(.ambient) }
+        catch { return false }
+        #endif
         guard let next = try? AVAudioPlayer(contentsOf: url) else { return false }
         player = next
         return next.play()
     }
-    #endif
 
     override init() {
         super.init()
@@ -105,8 +132,24 @@ private final class LocalReminderCenter: NSObject, ReminderCenter, UNUserNotific
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        DeadlineReminder.foregroundOptions(for: notification.request)
+        let request = notification.request
+        let options = DeadlineReminder.foregroundOptions(for: request)
+        #if os(iOS)
+        guard options.contains(.sound) else { return options }
+        return await presentChime(request)
+        #else
+        return options
+        #endif
     }
+
+    #if os(iOS)
+    private func presentChime(_ request: UNNotificationRequest) async -> UNNotificationPresentationOptions {
+        let permission = await settings()
+        guard permission.status == .authorized, permission.sound == .enabled else { return [] }
+        guard let activeAlarm else { return [] }
+        return activeAlarm.present(request, play: playSound)
+    }
+    #endif
 
     func settings() async -> (status: UNAuthorizationStatus, sound: UNNotificationSetting) {
         let settings = await center.notificationSettings()
@@ -120,6 +163,9 @@ private final class LocalReminderCenter: NSObject, ReminderCenter, UNUserNotific
     func schedule(_ alarm: DeadlineReminder) async throws {
         guard let request = alarm.request() else { return }
         latestID = request.identifier
+        #if os(iOS)
+        activeAlarm = alarm
+        #endif
         try await center.add(request)
     }
 
@@ -136,6 +182,8 @@ private final class LocalReminderCenter: NSObject, ReminderCenter, UNUserNotific
         #if os(macOS)
         player?.stop()
         player = nil
+        #else
+        activeAlarm = nil
         #endif
         // Keep latestID for a second cancellation if a stale add finishes late.
         center.removePendingNotificationRequests(withIdentifiers: [latestID])
@@ -148,7 +196,13 @@ private final class LocalReminderCenter: NSObject, ReminderCenter, UNUserNotific
 
 @MainActor
 final class Reminders {
-    #if os(macOS)
+    #if os(iOS)
+    /// A local button acknowledgement, independent of notification delivery.
+    func playCompletion() {
+        guard let url = Bundle.main.url(forResource: "focus", withExtension: "wav") else { return }
+        _ = center.playSound(at: url)
+    }
+    #else
     private var soundTask: Task<Void, Never>?
 
     func hasDesktopBanner(for deadline: Date) async -> Bool {
@@ -211,12 +265,9 @@ final class Reminders {
         var alarm: DeadlineReminder?
         if enabled, let deadline {
             let candidate = DeadlineReminder(deadline: deadline, resting: resting, sound: sound)
-            if deadline > .now { alarm = candidate }
-            #if os(macOS)
             // A window refresh at the deadline must not cancel an alert in
             // flight, including a silent banner or the second note of a chime.
-            if submitted == candidate { alarm = candidate }
-            #endif
+            if deadline > .now || submitted == candidate { alarm = candidate }
         }
         if submitted != nil && submitted != alarm {
             // Stop outdated alerts immediately, even while a permission sheet is open.

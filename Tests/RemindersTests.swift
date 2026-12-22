@@ -17,22 +17,22 @@ private final class TestReminderCenter: ReminderCenter {
     var afterAdd: (() -> Void)?
     var cancellations = 0
     var launchCleanups = 0
-    #if os(macOS)
     var played: [URL] = []
     var onPlay: (() -> Void)?
     var playbackSucceeds = true
+    #if os(macOS)
     var allowsBanners = true
 
     func canPresentBanner() async -> Bool {
         status == .authorized && allowsBanners
     }
+    #endif
 
     func playSound(at url: URL) -> Bool {
         played.append(url)
         onPlay?()
         return playbackSucceeds
     }
-    #endif
 
     func settings() async -> (status: UNAuthorizationStatus, sound: UNNotificationSetting) {
         (status, soundSetting)
@@ -117,6 +117,79 @@ final class RemindersTests: XCTestCase {
         let request = UNNotificationRequest(identifier: "other", content: other, trigger: nil)
         XCTAssertEqual(DeadlineReminder.foregroundOptions(for: request), [])
     }
+
+    @MainActor
+    func testRefreshAtDeadlineKeepsTheInFlightAlertUntilTheRoundChanges() async throws {
+        let center = TestReminderCenter()
+        let service = Reminders(center: center)
+        for resting in [false, true] {
+            let deadline = Date.now.addingTimeInterval(0.2)
+            _ = await apply(service, deadline, resting: resting)
+            let cancellations = center.cancellations
+            try await Task.sleep(for: .milliseconds(300))
+            _ = await apply(service, deadline, resting: resting)
+            XCTAssertEqual(center.cancellations, cancellations)
+            XCTAssertEqual(center.deadline, deadline)
+            XCTAssertEqual(center.added.filter { $0 == deadline }.count, 1)
+            _ = await apply(service, nil)
+            XCTAssertNil(center.deadline)
+        }
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testOnlyLocalSuccessfulFinishChimesOnceWithOrWithoutFeedback() {
+        let center = TestReminderCenter()
+        let disk = DiskStore(url: URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".plist"))
+        let store = Store(disk: disk, reminders: Reminders(center: center))
+        func start(seconds: Double, remind: Bool = true, sound: Bool = true, feedback: Bool = true) -> UUID {
+            var next = store.model
+            next.draft = "Reading"
+            next.remind = remind
+            next.soundEnabled = sound
+            next.showFeedback = feedback
+            next.startSession(at: .now.addingTimeInterval(-seconds))
+            store.replace(next)
+            return next.live.id
+        }
+        let first = start(seconds: 60)
+        XCTAssertNotNil(store.finishSession(first))
+        XCTAssertNil(store.finishSession(first))
+        XCTAssertNil(store.finishSession(start(seconds: 10, feedback: false)))
+        XCTAssertEqual(center.played.map(\.lastPathComponent), ["focus.wav", "focus.wav"])
+        _ = store.finishSession(start(seconds: 10, sound: false))
+        _ = store.finishSession(start(seconds: 10, remind: false))
+        _ = store.finishSession(start(seconds: 0))
+        _ = start(seconds: 10)
+        var fromWatch = store.model
+        fromWatch.endSession()
+        store.replace(fromWatch)
+        XCTAssertEqual(center.played.count, 2)
+    }
+
+    @MainActor
+    func testActivePhoneUsesBundledChimesOnceAndFallsBackOnlyOnPlaybackFailure() throws {
+        let deadline = Date.now.addingTimeInterval(60)
+        let center = TestReminderCenter()
+        for resting in [false, true] {
+            let alarm = DeadlineReminder(deadline: deadline, resting: resting, sound: true)
+            let request = try XCTUnwrap(alarm.request())
+            let copy = try XCTUnwrap(request.copy() as? UNNotificationRequest)
+            XCTAssertNotNil(copy.content.sound)
+            XCTAssertEqual(alarm.present(copy, play: center.playSound), [])
+            XCTAssertEqual(center.played.last?.lastPathComponent, resting ? "rest.wav" : "focus.wav")
+            let other = DeadlineReminder(deadline: deadline.addingTimeInterval(60), resting: resting, sound: true)
+            XCTAssertEqual(other.present(copy, play: center.playSound), [])
+            let silent = DeadlineReminder(deadline: deadline, resting: resting, sound: false)
+            XCTAssertEqual(silent.present(copy, play: center.playSound), [])
+            XCTAssertEqual(alarm.present(try XCTUnwrap(silent.request()), play: center.playSound), [])
+        }
+        XCTAssertEqual(center.played.map(\.lastPathComponent), ["focus.wav", "rest.wav"])
+        center.playbackSucceeds = false
+        let alarm = DeadlineReminder(deadline: deadline, resting: false, sound: true)
+        XCTAssertEqual(alarm.present(try XCTUnwrap(alarm.request()), play: center.playSound), [.sound])
+    }
+    #endif
 
     #if os(macOS)
     func testMacScopesNotificationsToTheDeadlineWithoutReplacingEarlierCards() throws {

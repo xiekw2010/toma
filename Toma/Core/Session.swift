@@ -19,8 +19,13 @@ nonisolated enum IntervalKind: String, Codable, Sendable {
     case work = "专注", pause = "暂停", rest = "休息", discarded = "已放弃"
 }
 
-private nonisolated func tomatoCount(seconds: TimeInterval, goal: TimeInterval) -> Int {
+nonisolated func tomatoCount(seconds: TimeInterval, goal: TimeInterval) -> Int {
     Int(exactly: (seconds / goal).rounded(.down)) ?? 0
+}
+
+nonisolated func timerString(goal: TimeInterval, elapsed: TimeInterval) -> String {
+    let remaining = goal - elapsed.rounded(.down)
+    return (remaining <= 0 ? "+" : "") + clockString(abs(remaining))
 }
 
 nonisolated struct Span: Identifiable, Equatable, Codable, Sendable {
@@ -127,7 +132,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         }
     }
     // The reminder can move by five minutes without changing the unit already in use.
-    private var roundGoal: TimeInterval
+    private(set) var roundGoal: TimeInterval
     private(set) var restMinutes = 5
     private(set) var completed = 0
     private(set) var round = 1
@@ -204,8 +209,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
     }
 
     func timer(_ date: Date) -> String {
-        let remaining = goal - elapsed(date).rounded(.down)
-        return (remaining <= 0 ? "+" : "") + clockString(abs(remaining))
+        timerString(goal: goal, elapsed: elapsed(date))
     }
 
     func status(_ date: Date) -> String {

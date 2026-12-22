@@ -6,10 +6,14 @@ import AppKit
 
 @main
 struct TomaApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store: Store
     @Environment(\.scenePhase) private var phase
 
     init() {
+        // A watch message can wake iOS before it creates a window. Install
+        // the session delegate now instead of deferring Store to the first view.
+        let initialStore = Store()
+        _store = StateObject(wrappedValue: initialStore)
         #if os(macOS)
         // The timer and the single feedback editor have different window roles.
         NSWindow.allowsAutomaticWindowTabbing = false

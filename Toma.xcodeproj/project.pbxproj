@@ -8,18 +8,26 @@
 
 /* Begin PBXBuildFile section */
 		055BA1FF297632E2BB193858 /* RemindersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DACFAEA3990EE463CADAA1CD /* RemindersTests.swift */; };
+		09BF602AD10C7C5579B9171B /* TomaWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 53DC0497541CCA2B50E7500E /* TomaWatch.app */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		1A3E11AA385F6AA2A7F80602 /* PhoneWatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = C64D3A1EE900BE192A9C2AD1 /* PhoneWatchLink.swift */; };
+		2EF2C1000B697E5F875B9F6C /* WatchCommandsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 491E7A19FCFE51815F6697EE /* WatchCommandsTests.swift */; };
 		2F947340491E9703A3F497D8 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BB0F8B72E1530A6D67F0E58 /* SessionTests.swift */; };
 		3812D50AA7D981323D9E5C8F /* Tray.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB3BE4A03C3F0CDA9462D24 /* Tray.swift */; };
+		393750791D9627BFF3F7E8C4 /* WatchAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2047879285FEF40EAF07085A /* WatchAssets.xcassets */; };
 		39B2F4307D7CC6FD11DFD88F /* TomaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90343BF445F68733CCCB9FC2 /* TomaApp.swift */; };
 		3B64AD74548D439BD91E3C18 /* rest.wav in Resources */ = {isa = PBXBuildFile; fileRef = 86E0B5B38C81C6F3CFDBFA68 /* rest.wav */; };
 		3C70B0CCC8C347E6C11D96C8 /* TomaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87419A6B5459884074A543AE /* TomaUITests.swift */; };
 		469F344AF7C15B8F95FC88E8 /* TomaLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 52392091AB11111D13C1539F /* TomaLiveActivity.appex */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4A3581862522ABB78443DAC5 /* WatchHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = F900B1E381BDAE2EB9728BBA /* WatchHome.swift */; };
 		5B28237C13BD3AC5FAF3333C /* TimerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F95A61E190CEC978E7CB9BA /* TimerAttributes.swift */; };
 		6401AF96F5F64771B906C36D /* Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC94CE3A7BF91A93B444F151 /* Home.swift */; };
 		64A42E76EEF5ED7F687CC356 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0182754A79C400DCB4F892C6 /* Preferences.swift */; };
 		66B933C1B9DF1C1F9A13FC22 /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE03210F3D97C195DCEE7475 /* StoreTests.swift */; };
+		7216571241555C34A6E64F07 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 689C110CDF921D15EF62EC05 /* WatchLink.swift */; };
 		748059D5DA631DF8941F09C3 /* TomaFace-neutral.apng in Resources */ = {isa = PBXBuildFile; fileRef = 8866153E763B9D15DF929465 /* TomaFace-neutral.apng */; };
+		76A7EE533A144CC19F5755F0 /* WatchProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 515598D356E04247AFE4B9E6 /* WatchProtocol.swift */; platformFilters = (ios, ); };
 		848753929EE1DF2399876B0E /* LiveTimer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A115F0AEC44C4A09C97D913 /* LiveTimer.swift */; };
+		909E1650B6FB051FCF7917C1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FA041DA54E47DD2A9DFCCCC /* Assets.xcassets */; };
 		971AAAA1204347F4D0C45B20 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A3509C7776048892045165 /* Model.swift */; };
 		98041A70F1B46A3C99175CCD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9FA041DA54E47DD2A9DFCCCC /* Assets.xcassets */; };
 		9D46D383C2649484F2389DCA /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D50EC57F39BC84550A8D7911 /* Reminders.swift */; };
@@ -30,11 +38,15 @@
 		AE969657C2F2AE70C9F1E4DE /* Feedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B315BED8523A900F2FEA7C0 /* Feedback.swift */; };
 		AEC3E57E23963FF79E7A4BFA /* TimerAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F95A61E190CEC978E7CB9BA /* TimerAttributes.swift */; platformFilters = (ios, ); };
 		B54AB77CBC92F3F8B406CC87 /* LiveTimerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7789D60F5BD9BD876E03EC4 /* LiveTimerTests.swift */; };
+		B6C960F34979C124D245C9CB /* TomaWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D551DE6830EA3420B48E106 /* TomaWatchApp.swift */; };
 		BA5BC4672612696EF43306D9 /* TomaFace-focused.apng in Resources */ = {isa = PBXBuildFile; fileRef = CD9993F358F5E1E12F136987 /* TomaFace-focused.apng */; };
+		BF4526AC139519FD5FAE4E22 /* WatchProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 515598D356E04247AFE4B9E6 /* WatchProtocol.swift */; };
+		C114A0C15F2CF549CC5EB6F2 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8E7EA4A5C553B117DA63E74 /* Session.swift */; };
 		C44BF429723ADFCCDE41EBCB /* focus.wav in Resources */ = {isa = PBXBuildFile; fileRef = E6A16C3EE7B5988AC577C8BC /* focus.wav */; };
 		C58BE76A1D3FBB05ABFF80E1 /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E83342FB7D0F8FA7D2183C8 /* ModelTests.swift */; };
 		CFB5589AB4F0D8D81EAE8E61 /* TomaLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416287B555116DBA7ACFD4 /* TomaLiveActivity.swift */; };
 		DA2AD91509823097DEEEFFF6 /* Cloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10BFC3158A188BBE440FFFB /* Cloud.swift */; };
+		DB9ECDE0D5E0AEB7BD755266 /* WatchCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4C266056B06F8EC79AD7E50 /* WatchCommands.swift */; };
 		E4787F8911086569FAE43E4F /* Statistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C872092CBC8860C6BE1CC17F /* Statistics.swift */; };
 		EC0E2571CF07B5E57666DA68 /* ArchiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 841609C1BF91C879766FF142 /* ArchiveTests.swift */; };
 		EDA92D9ECB44B7534409469C /* TomaFace-distracted.apng in Resources */ = {isa = PBXBuildFile; fileRef = DDB101A895673A4846C053ED /* TomaFace-distracted.apng */; };
@@ -57,6 +69,13 @@
 			remoteGlobalIDString = 08218CB7ED303C6FC3ACB8BC;
 			remoteInfo = Toma;
 		};
+		7966EB2EBD5CA3F9C7ADF366 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 642D137949205ACFF04A906D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 498105C3DA5A261E18281828;
+			remoteInfo = TomaWatch;
+		};
 		B96DFB7D928476292B513084 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 642D137949205ACFF04A906D /* Project object */;
@@ -67,6 +86,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		56F79EF2DADC62FFB69D0E66 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				09BF602AD10C7C5579B9171B /* TomaWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		AF6F48EE91B8F2F1195086A0 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -85,10 +115,15 @@
 		0186FB035B3F38C313E4EA86 /* Archive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Archive.swift; sourceTree = "<group>"; };
 		0E59B5799914E4F878F5A5E5 /* TomaUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TomaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1F71EFC75937FCA1B292779D /* TomaTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = TomaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2047879285FEF40EAF07085A /* WatchAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WatchAssets.xcassets; sourceTree = "<group>"; };
 		262166E575E1909330C4E246 /* Focus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Focus.swift; sourceTree = "<group>"; };
 		2BB3BE4A03C3F0CDA9462D24 /* Tray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tray.swift; sourceTree = "<group>"; };
+		491E7A19FCFE51815F6697EE /* WatchCommandsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCommandsTests.swift; sourceTree = "<group>"; };
+		515598D356E04247AFE4B9E6 /* WatchProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchProtocol.swift; sourceTree = "<group>"; };
 		52392091AB11111D13C1539F /* TomaLiveActivity.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = TomaLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		53DC0497541CCA2B50E7500E /* TomaWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TomaWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5B315BED8523A900F2FEA7C0 /* Feedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Feedback.swift; sourceTree = "<group>"; };
+		689C110CDF921D15EF62EC05 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
 		6BB0F8B72E1530A6D67F0E58 /* SessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTests.swift; sourceTree = "<group>"; };
 		7E83342FB7D0F8FA7D2183C8 /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
 		841609C1BF91C879766FF142 /* ArchiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveTests.swift; sourceTree = "<group>"; };
@@ -101,13 +136,16 @@
 		94E417F7215DEAF78249A860 /* Toma.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Toma.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		984E6430E836B3EC3889A636 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		9A115F0AEC44C4A09C97D913 /* LiveTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimer.swift; sourceTree = "<group>"; };
+		9D551DE6830EA3420B48E106 /* TomaWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TomaWatchApp.swift; sourceTree = "<group>"; };
 		9FA041DA54E47DD2A9DFCCCC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AE03210F3D97C195DCEE7475 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
 		B8092A974617ADFDE207A90D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BB416287B555116DBA7ACFD4 /* TomaLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TomaLiveActivity.swift; sourceTree = "<group>"; };
+		C64D3A1EE900BE192A9C2AD1 /* PhoneWatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchLink.swift; sourceTree = "<group>"; };
 		C872092CBC8860C6BE1CC17F /* Statistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Statistics.swift; sourceTree = "<group>"; };
 		CD9993F358F5E1E12F136987 /* TomaFace-focused.apng */ = {isa = PBXFileReference; path = "TomaFace-focused.apng"; sourceTree = "<group>"; };
 		CE1290F730E69C861D8F648A /* MoodFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoodFace.swift; sourceTree = "<group>"; };
+		D4C266056B06F8EC79AD7E50 /* WatchCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchCommands.swift; sourceTree = "<group>"; };
 		D50EC57F39BC84550A8D7911 /* Reminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
 		D7789D60F5BD9BD876E03EC4 /* LiveTimerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimerTests.swift; sourceTree = "<group>"; };
 		DACFAEA3990EE463CADAA1CD /* RemindersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemindersTests.swift; sourceTree = "<group>"; };
@@ -117,6 +155,7 @@
 		F10BFC3158A188BBE440FFFB /* Cloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cloud.swift; sourceTree = "<group>"; };
 		F1A3509C7776048892045165 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 		F8E7EA4A5C553B117DA63E74 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		F900B1E381BDAE2EB9728BBA /* WatchHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHome.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -125,8 +164,10 @@
 			children = (
 				F10BFC3158A188BBE440FFFB /* Cloud.swift */,
 				9A115F0AEC44C4A09C97D913 /* LiveTimer.swift */,
+				C64D3A1EE900BE192A9C2AD1 /* PhoneWatchLink.swift */,
 				D50EC57F39BC84550A8D7911 /* Reminders.swift */,
 				984E6430E836B3EC3889A636 /* Store.swift */,
+				D4C266056B06F8EC79AD7E50 /* WatchCommands.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -175,6 +216,7 @@
 				52392091AB11111D13C1539F /* TomaLiveActivity.appex */,
 				1F71EFC75937FCA1B292779D /* TomaTests.xctest */,
 				0E59B5799914E4F878F5A5E5 /* TomaUITests.xctest */,
+				53DC0497541CCA2B50E7500E /* TomaWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -197,6 +239,17 @@
 			path = LiveActivity;
 			sourceTree = "<group>";
 		};
+		A160A28D718E05523CAEF27B /* Watch */ = {
+			isa = PBXGroup;
+			children = (
+				9D551DE6830EA3420B48E106 /* TomaWatchApp.swift */,
+				2047879285FEF40EAF07085A /* WatchAssets.xcassets */,
+				F900B1E381BDAE2EB9728BBA /* WatchHome.swift */,
+				689C110CDF921D15EF62EC05 /* WatchLink.swift */,
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
 		B98A4A4F56C68BCBFEA1864D /* Faces */ = {
 			isa = PBXGroup;
 			children = (
@@ -217,6 +270,14 @@
 			path = Core;
 			sourceTree = "<group>";
 		};
+		C797E54D1E7B8BA47BB10CCD /* WatchShared */ = {
+			isa = PBXGroup;
+			children = (
+				515598D356E04247AFE4B9E6 /* WatchProtocol.swift */,
+			);
+			path = WatchShared;
+			sourceTree = "<group>";
+		};
 		F1B4EAC461DBE289AE669F89 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
@@ -226,6 +287,7 @@
 				DACFAEA3990EE463CADAA1CD /* RemindersTests.swift */,
 				6BB0F8B72E1530A6D67F0E58 /* SessionTests.swift */,
 				AE03210F3D97C195DCEE7475 /* StoreTests.swift */,
+				491E7A19FCFE51815F6697EE /* WatchCommandsTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -246,6 +308,8 @@
 				F1B4EAC461DBE289AE669F89 /* Tests */,
 				5EE6DD8B3280EA3D22806144 /* Toma */,
 				F4444A739262D2846825E9A0 /* UITests */,
+				A160A28D718E05523CAEF27B /* Watch */,
+				C797E54D1E7B8BA47BB10CCD /* WatchShared */,
 				760647027122C0718C48F055 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -260,17 +324,37 @@
 				628A8F6C458D517BD544E1AF /* Sources */,
 				B78AE47749FA7249B44C2494 /* Resources */,
 				AF6F48EE91B8F2F1195086A0 /* Embed Foundation Extensions */,
+				56F79EF2DADC62FFB69D0E66 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				6E6920A8FF782D1A9336ED9C /* PBXTargetDependency */,
+				F65E91F1CFCE957ED748F19C /* PBXTargetDependency */,
 			);
 			name = Toma;
 			packageProductDependencies = (
 			);
 			productName = Toma;
 			productReference = 94E417F7215DEAF78249A860 /* Toma.app */;
+			productType = "com.apple.product-type.application";
+		};
+		498105C3DA5A261E18281828 /* TomaWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CF73469D32C0C7845A6182F4 /* Build configuration list for PBXNativeTarget "TomaWatch" */;
+			buildPhases = (
+				BB28086AF094042FAD1D3AD8 /* Sources */,
+				3A25A16D5982AEAC4BC605A4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TomaWatch;
+			packageProductDependencies = (
+			);
+			productName = TomaWatch;
+			productReference = 53DC0497541CCA2B50E7500E /* TomaWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
 		82AAF5D099AFBE817DA480AA /* TomaTests */ = {
@@ -339,6 +423,10 @@
 						DevelopmentTeam = FPEU65948A;
 						ProvisioningStyle = Automatic;
 					};
+					498105C3DA5A261E18281828 = {
+						DevelopmentTeam = FPEU65948A;
+						ProvisioningStyle = Automatic;
+					};
 					82AAF5D099AFBE817DA480AA = {
 						DevelopmentTeam = FPEU65948A;
 						ProvisioningStyle = Automatic;
@@ -372,11 +460,21 @@
 				D048E160A1A3983C62A5F7D6 /* TomaLiveActivity */,
 				82AAF5D099AFBE817DA480AA /* TomaTests */,
 				964F239DD588E8BE8B868247 /* TomaUITests */,
+				498105C3DA5A261E18281828 /* TomaWatch */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3A25A16D5982AEAC4BC605A4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				909E1650B6FB051FCF7917C1 /* Assets.xcassets in Resources */,
+				393750791D9627BFF3F7E8C4 /* WatchAssets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B78AE47749FA7249B44C2494 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -420,6 +518,7 @@
 				055BA1FF297632E2BB193858 /* RemindersTests.swift in Sources */,
 				2F947340491E9703A3F497D8 /* SessionTests.swift in Sources */,
 				66B933C1B9DF1C1F9A13FC22 /* StoreTests.swift in Sources */,
+				2EF2C1000B697E5F875B9F6C /* WatchCommandsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -436,6 +535,7 @@
 				848753929EE1DF2399876B0E /* LiveTimer.swift in Sources */,
 				971AAAA1204347F4D0C45B20 /* Model.swift in Sources */,
 				FCB251268F1FE7E9B0CCD635 /* MoodFace.swift in Sources */,
+				1A3E11AA385F6AA2A7F80602 /* PhoneWatchLink.swift in Sources */,
 				64A42E76EEF5ED7F687CC356 /* Preferences.swift in Sources */,
 				9D46D383C2649484F2389DCA /* Reminders.swift in Sources */,
 				A494A0C28835A8FDCF976C11 /* Session.swift in Sources */,
@@ -444,6 +544,20 @@
 				AEC3E57E23963FF79E7A4BFA /* TimerAttributes.swift in Sources */,
 				39B2F4307D7CC6FD11DFD88F /* TomaApp.swift in Sources */,
 				3812D50AA7D981323D9E5C8F /* Tray.swift in Sources */,
+				DB9ECDE0D5E0AEB7BD755266 /* WatchCommands.swift in Sources */,
+				76A7EE533A144CC19F5755F0 /* WatchProtocol.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BB28086AF094042FAD1D3AD8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C114A0C15F2CF549CC5EB6F2 /* Session.swift in Sources */,
+				B6C960F34979C124D245C9CB /* TomaWatchApp.swift in Sources */,
+				4A3581862522ABB78443DAC5 /* WatchHome.swift in Sources */,
+				7216571241555C34A6E64F07 /* WatchLink.swift in Sources */,
+				BF4526AC139519FD5FAE4E22 /* WatchProtocol.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -467,6 +581,14 @@
 			isa = PBXTargetDependency;
 			target = 08218CB7ED303C6FC3ACB8BC /* Toma */;
 			targetProxy = B96DFB7D928476292B513084 /* PBXContainerItemProxy */;
+		};
+		F65E91F1CFCE957ED748F19C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (
+				ios,
+			);
+			target = 498105C3DA5A261E18281828 /* TomaWatch */;
+			targetProxy = 7966EB2EBD5CA3F9C7ADF366 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -556,6 +678,20 @@
 			};
 			name = Release;
 		};
+		588E2B8A8B277EDA8BF2FEA1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = WatchIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = Toma;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.xiekw2010.toma;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiekw2010.toma.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
 		7E39B0EF3055871B055FE4D9 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -591,7 +727,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = FPEU65948A;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -625,6 +761,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TOMA_CLOUD_ENVIRONMENT = Development;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -663,7 +800,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = FPEU65948A;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -690,6 +827,7 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TOMA_CLOUD_ENVIRONMENT = Production;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -772,6 +910,20 @@
 			};
 			name = Debug;
 		};
+		FB2639141E2A648B20F0D166 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = WatchIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = Toma;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.xiekw2010.toma;
+				PRODUCT_BUNDLE_IDENTIFIER = com.xiekw2010.toma.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
 		FFB795E9FF58F9E327C09F4F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -825,6 +977,15 @@
 			buildConfigurations = (
 				D590ECFBB930F4B8F53BE32F /* Debug */,
 				9FD1053932086FB2AC4128F9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CF73469D32C0C7845A6182F4 /* Build configuration list for PBXNativeTarget "TomaWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FB2639141E2A648B20F0D166 /* Debug */,
+				588E2B8A8B277EDA8BF2FEA1 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
