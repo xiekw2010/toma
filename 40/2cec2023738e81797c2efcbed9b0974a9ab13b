@@ -1,0 +1,19 @@
+Toma/UI/Home.swift
+  s_ff523d9ede159f::t_5f0576d76a9714 263-269,289-331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "402cec2023738e81797c2efcbed9b0974a9ab13b",
+  "prompts": {},
+  "sessions": {
+    "s_ff523d9ede159f": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "4a9f91b3-d077-49f1-8859-1991e74f69f7",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
