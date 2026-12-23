@@ -260,18 +260,14 @@ private struct HomeContent: View {
     }
     private var sidebar: some View {
         let items = model.library
-        return List(selection: selectedPage) {
-            ForEach([Page.focus, .timeline, .stats]) { page in
-                Label(page.title, systemImage: page.symbol).tag(LibraryRoute.page(page))
-            }
-            LibraryGroups(model: $model, items: items, sidebar: true)
-            Section {
-                Label(tr("已归档", "Archived"), systemImage: "archivebox")
-                    .badge(items.filter(\.archived).count)
-                    .tag(LibraryRoute.archive)
-            }
+        // Keep scrolling rows out of the fixed controls, even as the timer appears.
+        return VStack(spacing: 0) {
+            sidebarList(items)
+                .clipped()
+            Divider().padding(.horizontal, 15)
+            sidebarFooter
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .listStyle(.sidebar)
         .navigationTitle("🍅 Toma")
         .navigationSplitViewColumnWidth(min: 205, ideal: 250, max: 320)
         .toolbar {
@@ -283,32 +279,6 @@ private struct HomeContent: View {
                 .accessibilityIdentifier("librarySearch")
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                if showTimer { ReturnToTimer(model: $model) }
-                Today(model: $model)
-                Divider().padding(.horizontal, 15)
-                Button {
-                    model.tab = .settings
-                } label: {
-                    Label(Page.settings.title, systemImage: Page.settings.symbol)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 9).padding(.horizontal, 18)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(model.tab == .settings ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                Button {
-                    model.tab = .settings
-                    model.showCloud = true
-                } label: {
-                    Label(model.syncTitle, systemImage: model.syncIcon)
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                }.buttonStyle(.plain)
-            }
-        }
         .onChange(of: items.map(\.id)) {
             if case .item(let id) = libraryRoute, !items.contains(where: { $0.id == id }) {
                 libraryRoute = .search
@@ -316,6 +286,49 @@ private struct HomeContent: View {
             }
         }
     }
+
+    private func sidebarList(_ items: [SessionItem]) -> some View {
+        List(selection: selectedPage) {
+            ForEach([Page.focus, .timeline, .stats]) { page in
+                Label(page.title, systemImage: page.symbol).tag(LibraryRoute.page(page))
+            }
+            LibraryGroups(model: $model, items: items, sidebar: true)
+            Section {
+                Label(tr("已归档", "Archived"), systemImage: "archivebox")
+                    .badge(items.filter(\.archived).count)
+                    .tag(LibraryRoute.archive)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private var sidebarFooter: some View {
+        VStack(spacing: 0) {
+            if showTimer { ReturnToTimer(model: $model) }
+            Today(model: $model)
+            Divider().padding(.horizontal, 15)
+            Button {
+                model.tab = .settings
+            } label: {
+                Label(Page.settings.title, systemImage: Page.settings.symbol)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 9).padding(.horizontal, 18)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(model.tab == .settings ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            Button {
+                model.tab = .settings
+                model.showCloud = true
+            } label: {
+                Label(model.syncTitle, systemImage: model.syncIcon)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+            }.buttonStyle(.plain)
+        }
+    }
+
     private var showTimer: Bool { model.tab != .focus && !model.live.idle }
     @ViewBuilder private var phoneTabs: some View {
         #if os(iOS)
