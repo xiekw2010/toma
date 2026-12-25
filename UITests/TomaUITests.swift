@@ -270,6 +270,23 @@ final class TomaUITests: XCTestCase {
     }
     #endif
 
+    #if os(macOS)
+    @MainActor
+    func testIdleTimelineOpensInMonthAndRespondsToNavigation() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launch()
+        openTimeline(in: app)
+        XCTAssertTrue(app.staticTexts["timelineMonth"].waitForExistence(timeout: 6))
+        let next = app.buttons["timelineNext"].firstMatch
+        XCTAssertFalse(next.isEnabled)
+        press(app.buttons["timelinePrevious"].firstMatch)
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        press(next)
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: false, timeout: 4))
+    }
+    #endif
+
     @MainActor
     func testMonthWeekAndLiveTimeline() {
         let app = startSession(named: "Planning")

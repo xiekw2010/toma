@@ -243,35 +243,35 @@ struct History: View {
         .accessibilityIdentifier("calendarMode")
     }
 
-    private func dayPicker(month: TimelineMonth?, wide: Bool) -> some View {
-        VStack(spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    navigation
-                    dateLabel.fixedSize()
-                    Spacer(minLength: 0)
+    private var calendarHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                navigation
+                dateLabel.fixedSize()
+                Spacer(minLength: 0)
+                modePicker
+            }
+            VStack(spacing: 4) {
+                HStack {
+                    dateLabel
+                    Spacer()
                     modePicker
                 }
-                VStack(spacing: 4) {
-                    HStack {
-                        dateLabel
-                        Spacer()
-                        modePicker
-                    }
-                    navigation
-                }
-            }
-            if let month {
-                MonthGrid(month: month, day: $day, activeID: model.live.id, wide: wide) { entry, date in
-                    day = date
-                    selectedVisit = entry.id
-                    selected = entry.sessionID
-                }
-            } else {
-                weekStrip
+                navigation
             }
         }
-        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private func dayPicker(month: TimelineMonth?, wide: Bool) -> some View {
+        if let month {
+            MonthGrid(month: month, day: $day, activeID: model.live.id, wide: wide) { entry, date in
+                day = date
+                selectedVisit = entry.id
+                selected = entry.sessionID
+            }
+        } else {
+            weekStrip
+        }
     }
 
     private var weekStrip: some View {
@@ -331,6 +331,26 @@ struct History: View {
     }
 
     private var timeline: some View {
+        VStack(spacing: 0) {
+            // Keep the picker outside the ticking List. Rebuilding its cell
+            // can interrupt taps on iOS and cause recursive AX queries on Mac.
+            calendarHeader
+                .padding(.horizontal, 20)
+                #if os(macOS)
+                .padding(.vertical, 12)
+                #else
+                .padding(.top, 8)
+                .background(Color(uiColor: .systemGroupedBackground))
+                #endif
+            timelineContent
+                #if os(iOS)
+                .contentMargins(.top, 8, for: .scrollContent)
+                #endif
+        }
+        .navigationTitle(Page.timeline.title)
+    }
+
+    private var timelineContent: some View {
         let report = TimelineDay(model: model, day: day, calendar: calendar)
         let month = mode == .month ? TimelineMonth(model: model, day: day, calendar: calendar, now: .now) : nil
         return GeometryReader { pane in
@@ -342,12 +362,15 @@ struct History: View {
                     }
             }
         }
-        .navigationTitle(Page.timeline.title)
     }
 
     private func timelineList(_ entries: [DaySession], month: TimelineMonth?, wide: Bool) -> some View {
         List {
-            Section { dayPicker(month: month, wide: wide).listRowSeparator(.hidden) }
+            Section {
+                dayPicker(month: month, wide: wide)
+                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+            }
             Section {
                 if entries.isEmpty {
                     ContentUnavailableView {
