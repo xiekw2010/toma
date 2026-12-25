@@ -276,6 +276,9 @@ struct Tray: View {
         Button(tr("查看统计", "Show Stats"), systemImage: "chart.bar.fill") { open(.stats) }.keyboardShortcut(
             "a", modifiers: [.shift, .command])
         Button(tr("设置…", "Settings…"), systemImage: "gearshape") { open(.settings) }.keyboardShortcut(",")
+        #if os(macOS) && TOMA_DIRECT
+        CheckForUpdatesButton()
+        #endif
         Divider()
         Button(tr("退出 Toma", "Quit Toma")) { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

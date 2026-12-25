@@ -271,6 +271,43 @@ final class TomaUITests: XCTestCase {
     #endif
 
     @MainActor
+    func testMonthWeekAndLiveTimeline() {
+        let app = startSession(named: "Planning")
+        openTimeline(in: app)
+        let today = app.buttons["calendarToday"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 6))
+        let row = app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        #if os(iOS)
+        let calendar = XCTAttachment(screenshot: app.screenshot())
+        calendar.name = "Today timeline"
+        calendar.lifetime = .keepAlways
+        add(calendar)
+        #endif
+        let next = app.buttons["timelineNext"].firstMatch
+        XCTAssertFalse(next.isEnabled)
+        press(app.buttons["timelinePrevious"].firstMatch)
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        press(next)
+        let jump = app.buttons["今天"].firstMatch
+        if jump.isEnabled { press(jump) }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        #if os(iOS)
+        let picker = app.segmentedControls["calendarMode"].firstMatch
+        press(picker.buttons["周"])
+        XCTAssertTrue(today.waitForNonExistence(timeout: 4))
+        press(picker.buttons["月"])
+        XCTAssertTrue(today.waitForExistence(timeout: 4))
+        #endif
+        let event = app.buttons["calendarVisit"].firstMatch
+        press(event.exists ? event : row)
+        XCTAssertTrue(app.buttons["liveVisitRow"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["editFeedback"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["deleteVisit"].firstMatch.exists)
+    }
+
+    @MainActor
     func testPinAndResumeSingleSessionAfterRelaunch() async throws {
         let app = startSession(named: "Research")
         try await Task.sleep(for: .milliseconds(1100))
@@ -295,11 +332,52 @@ final class TomaUITests: XCTestCase {
         let count = items.matching(identifier: "sessionCount").firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         XCTAssertTrue([count.label, count.value as? String ?? ""].contains { $0.contains("1 个事项") })
+        #if os(iOS)
+        let calendar = XCTAttachment(screenshot: app.screenshot())
+        calendar.name = "Timeline month"
+        calendar.lifetime = .keepAlways
+        add(calendar)
+        #endif
+        let today = app.buttons["calendarToday"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5), app.buttons.allElementsBoundByIndex.map(\.identifier).description)
+        XCTAssertTrue(today.isSelected)
         press(row)
         XCTAssertTrue(pin.waitForExistence(timeout: 5))
         XCTAssertTrue(pin.value as? String == "已置顶" || pin.label == "取消置顶")
         let visits = app.buttons.matching(identifier: "visitRow")
-        XCTAssertTrue(visits.element(boundBy: 1).waitForExistence(timeout: 6))
+        let second = visits.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 6))
+        XCTAssertEqual(visits.count, 2)
+
+        // Timeline opens the newest visit. Expanding its neighbour must leave it in place.
+        let reviews = app.buttons.matching(identifier: "editFeedback")
+        XCTAssertTrue(reviews.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(reviews.count, 1)
+        // A single button gets the full list cell hit area until the edit and
+        // delete controls appear. Compare the visual centre, not the hit inset.
+        let originalY = second.frame.midY
+        XCTAssertLessThan(reviews.firstMatch.frame.maxY, second.frame.minY)
+
+        press(second)
+        let secondReview = reviews.element(boundBy: 1)
+        XCTAssertTrue(secondReview.waitForExistence(timeout: 5))
+        XCTAssertEqual(reviews.count, 2)
+        XCTAssertEqual(second.frame.midY, originalY, accuracy: 1)
+        XCTAssertGreaterThan(secondReview.frame.minY, second.frame.maxY)
+
+        press(second)
+        XCTAssertTrue(secondReview.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(reviews.count, 1)
+        XCTAssertLessThan(reviews.firstMatch.frame.maxY, second.frame.minY)
+        XCTAssertEqual(second.frame.midY, originalY, accuracy: 1)
+
+        press(app.buttons["library-continue"].firstMatch)
+        XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
+        openTimeline(in: app)
+        let live = app.buttons["liveVisitRow"].firstMatch
+        if !live.exists && row.waitForExistence(timeout: 3) { press(row) }
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        XCTAssertLessThan(live.frame.minY, visits.firstMatch.frame.minY)
         XCTAssertEqual(visits.count, 2)
     }
 

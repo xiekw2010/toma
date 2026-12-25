@@ -27,6 +27,30 @@ struct SessionItem: Identifiable, Equatable {
     var pinned: Bool { placement.rank != nil }
     var seconds: Int { entries.reduce(0) { $0 + $1.seconds } }
     var completed: Int { entries.reduce(0) { $0 + $1.completed } }
+
+    /// Keep live visits out of the saved entries used by edit and delete commands.
+    func currentVisit(_ timer: Session) -> Session? {
+        guard !timer.idle, timer.sessionID == id, timer.id == activeID,
+              !entries.contains(where: { $0.id == timer.id }) else { return nil }
+        return timer
+    }
+
+    /// Detail keeps each visit whole, grouped by its local start date.
+    func visitDays(current: Session?, calendar: Calendar) -> [VisitDay] {
+        var groups = Dictionary(grouping: entries) { calendar.startOfDay(for: $0.date) }
+        let activeDay = current.map { calendar.startOfDay(for: $0.origin) }
+        if let activeDay, groups[activeDay] == nil { groups[activeDay] = [] }
+        return groups.keys.sorted(by: >).map { day in
+            VisitDay(id: day, current: activeDay == day ? current : nil, entries: groups[day] ?? [])
+        }
+    }
+}
+
+struct VisitDay: Identifiable {
+    let id: Date
+    let current: Session?
+    let entries: [Entry]
+    var count: Int { entries.count + (current == nil ? 0 : 1) }
 }
 
 extension Model {

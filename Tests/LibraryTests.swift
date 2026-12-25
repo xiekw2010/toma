@@ -22,6 +22,83 @@ final class LibraryTests: XCTestCase {
 
 extension LibraryTests {
     @MainActor
+    func testDetailIncludesTodaysResumedVisitWithoutDuplicatingItOnFinish() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let first = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 10)))
+        let today = first + 2 * 86_400
+        var model = Model()
+        model.draft = "Research"
+        model.startSession(at: first)
+        let id = model.live.sessionID
+        model.endSession(at: first + 1_642)
+        model.resumeSession(id, at: first + 3_600)
+        model.endSession(at: first + 3_600 + 2_403)
+        model.resumeSession(id, at: today)
+        let now = today + 5_689
+        let item = try XCTUnwrap(model.library.first)
+        let active = try XCTUnwrap(item.currentVisit(model.live))
+        let days = item.visitDays(current: active, calendar: calendar)
+        XCTAssertEqual(days.map { calendar.component(.day, from: $0.id) }, [25, 23])
+        XCTAssertEqual(days.map(\.count), [1, 2])
+        XCTAssertNil(days.last?.current)
+        let visit = try XCTUnwrap(days.first?.current?.reportingEntry(at: now))
+        XCTAssertEqual(visit.totals, model.live.focusTotals(at: now))
+        XCTAssertEqual(visit.seconds + item.seconds, 9_734) // 2h 42m 14s
+        XCTAssertEqual(visit.completed + item.completed, 5)
+        XCTAssertEqual(model.entries.count, 2)
+        let timeline = TimelineDay(model: model, day: today, calendar: calendar)
+        XCTAssertEqual(timeline.rows(at: now).map(\.seconds), [5_689])
+        XCTAssertEqual(timeline.rows(at: now + 1).map(\.seconds), [5_690])
+        let previous = TimelineDay(model: model, day: first, calendar: calendar)
+        XCTAssertEqual(previous.rows(at: now).map(\.seconds), [4_045])
+
+        model.endSession(at: now)
+        let saved = try XCTUnwrap(model.library.first)
+        XCTAssertNil(saved.currentVisit(model.live))
+        XCTAssertEqual(saved.entries.filter { $0.id == visit.id }.count, 1)
+        XCTAssertEqual(saved.seconds, 9_734)
+        XCTAssertEqual(saved.completed, 5)
+
+        model.resumeSession(id, at: now + 60)
+        let resumed = try XCTUnwrap(model.library.first)
+        let sameDay = resumed.visitDays(current: resumed.currentVisit(model.live), calendar: calendar)
+        XCTAssertEqual(sameDay.map(\.count), [2, 2])
+        XCTAssertEqual(sameDay.first?.entries.first?.id, visit.id)
+        XCTAssertEqual(sameDay.first?.current?.id, model.live.id)
+        let rows = TimelineDay(model: model, day: today, calendar: calendar).rows(at: now + 120)
+        XCTAssertEqual(rows.map(\.seconds), [5_749])
+        XCTAssertEqual(rows.first?.visits.map(\.id), [model.live.id, visit.id])
+        XCTAssertEqual(rows.first?.item.entries.count, 3)
+    }
+
+    func testLiveDetailSpansStayStableAndExcludePausesBreaksAndDiscards() throws {
+        var timer = Session(phase: .running, name: "Draft", origin: origin)
+        func preview(_ t: Double) throws -> Entry {
+            try XCTUnwrap(timer.reportingEntry(at: at(t), includingEmpty: true))
+        }
+        XCTAssertEqual(try preview(0).seconds, 0)
+        XCTAssertNil(timer.reportingEntry(at: origin))
+        XCTAssertEqual(try preview(5).spans.last?.id, try preview(6).spans.last?.id)
+        timer.pauseOrResume(at: at(900))
+        XCTAssertEqual(try preview(990).seconds, 900)
+        XCTAssertEqual(try preview(990).spans.last?.kind, .pause)
+        timer.pauseOrResume(at: at(1_000))
+        timer.takeBreak(at: at(1_600))
+        XCTAssertEqual(try preview(1_900).spans.last?.kind, .rest)
+        XCTAssertEqual(try preview(1_900).seconds, 1_500)
+        timer.start(at: at(1_900))
+        XCTAssertEqual(try preview(3_400).completed, 2)
+        timer.discard(at: at(3_400))
+        let waiting = try preview(3_500)
+        XCTAssertEqual(waiting.seconds, 1_500)
+        XCTAssertEqual(waiting.completed, 1)
+        XCTAssertEqual(waiting.spans.suffix(2).map(\.kind), [.discarded, .pause])
+        XCTAssertEqual(timer.anchor, at(3_400))
+        XCTAssertEqual(timer.phase, .retry)
+    }
+
+    @MainActor
     func testResumeStartsNextRoundButResetsBreakCycleAndPreservesMinutes() throws {
         let file = disk()
         let store = Store(disk: file)

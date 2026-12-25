@@ -1,6 +1,59 @@
 import SwiftUI
 
+/// macOS captions and subheadlines are normally 10 and 11 pt. Keep a
+/// readable floor there, and retain Apple's Dynamic Type styles on mobile.
+struct TomaTypography {
+    #if os(macOS)
+    static let sizes = 14...18
+    static let preferenceKey = "minimumTextSize"
+    let minimum: CGFloat
+
+    init(_ size: Int = sizes.lowerBound) {
+        minimum = CGFloat(Self.sizes.contains(size) ? size : Self.sizes.lowerBound)
+    }
+
+    var caption: Font { .system(size: minimum) }
+    var subheadline: Font { caption }
+    var row: Font { body }
+    var callout: Font { body }
+    var body: Font { .system(size: minimum + 2) }
+    var headline: Font { body.weight(.semibold) }
+    var title3: Font { .system(size: minimum + 4) }
+    var title2: Font { .system(size: minimum + 6) }
+    var largeTitle: Font { .system(size: minimum + 12) }
+    var secondary: Color { .primary.opacity(0.72) }
+    #else
+    let caption = Font.caption
+    let subheadline = Font.subheadline
+    let row = Font.subheadline
+    let callout = Font.callout
+    let body = Font.body
+    let headline = Font.headline
+    let title3 = Font.title3
+    let title2 = Font.title2
+    let largeTitle = Font.largeTitle
+    let secondary = Color.secondary
+    let minimum: CGFloat = 0
+    #endif
+}
+
+extension EnvironmentValues {
+    @Entry var tomaType = TomaTypography()
+}
+
+#if os(macOS)
+struct MacTextSizing: ViewModifier {
+    @AppStorage(TomaTypography.preferenceKey) private var size = TomaTypography.sizes.lowerBound
+
+    func body(content: Content) -> some View {
+        let type = TomaTypography(size)
+        content.environment(\.tomaType, type).font(type.body)
+    }
+}
+#endif
+
 private struct CloudSettings: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     var body: some View {
         Form {
@@ -10,13 +63,14 @@ private struct CloudSettings: View {
                 }
             } footer: {
                 Text(tr("使用个人 iCloud，在 Mac、iPhone 和 iPad 上接着做同一件事。", "Use your personal iCloud account to continue a session on Mac, iPhone or iPad."))
+                    .font(type.subheadline)
             }
             Section {
                 Label(model.syncTitle, systemImage: model.syncIcon)
             } header: {
                 Text(tr("当前状态", "Status"))
             } footer: {
-                Text(model.syncDetail)
+                Text(model.syncDetail).font(type.subheadline)
             }
             Section(tr("同步内容", "What syncs")) {
                 Label(tr("当前事项", "Current session"), systemImage: "timer")
@@ -30,6 +84,10 @@ private struct CloudSettings: View {
 
 struct Preferences: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.tomaType) private var type
+    #if os(macOS)
+    @AppStorage(TomaTypography.preferenceKey) private var textSize = TomaTypography.sizes.lowerBound
+    #endif
     @Binding var model: Model
     var body: some View {
         Form {
@@ -39,7 +97,7 @@ struct Preferences: View {
                 } label: {
                     LabeledContent {
                         HStack {
-                            Text(model.syncTitle).foregroundStyle(.secondary)
+                            Text(model.syncTitle).foregroundStyle(type.secondary)
                             Image(systemName: "chevron.right").imageScale(.small)
                         }
                     } label: {
@@ -68,6 +126,19 @@ struct Preferences: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("appearancePreference")
+                #if os(macOS)
+                Picker(selection: $textSize) {
+                    ForEach(TomaTypography.sizes, id: \.self) { size in
+                        Text(verbatim: size == TomaTypography.sizes.lowerBound
+                             ? tr("\(size) pt（默认）", "\(size) pt (Default)") : "\(size) pt")
+                            .tag(size)
+                    }
+                } label: {
+                    Label(tr("最小字号", "Minimum text size"), systemImage: "textformat.size")
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("minimumTextSize")
+                #endif
             }
             Section {
                 Stepper(
@@ -84,7 +155,7 @@ struct Preferences: View {
                     HStack {
                         Text(tr("专注时长", "Focus duration"))
                         Spacer()
-                        Text(tr("\(model.minutes) 分钟", "\(model.minutes) min")).monospacedDigit().foregroundStyle(.secondary)
+                        Text(tr("\(model.minutes) 分钟", "\(model.minutes) min")).monospacedDigit().foregroundStyle(type.secondary)
                     }
                 }
                 .accessibilityIdentifier("minutesPreference")
@@ -95,6 +166,7 @@ struct Preferences: View {
                 Text(tr("专注与休息", "Focus and breaks"))
             } footer: {
                 Text(tr("每轮按开始时设定的时长计算番茄。中途加减时间只调整提醒。", "Each Pomodoro uses the duration set at the start of its round. Adjusting a running timer only moves the alert."))
+                    .font(type.subheadline)
             }
             Section {
                 Toggle(isOn: $model.remind) { Label(tr("到点提醒", "Timer alerts"), systemImage: "bell.fill") }
@@ -107,6 +179,7 @@ struct Preferences: View {
                     }
                     Text(tr("专注和休息到点后继续计时。休息时，点「继续专注」才会开始下一轮。", "The timer keeps running after an alert. Tap Resume Focus to start the next round after a break."))
                 }
+                .font(type.subheadline)
             }
             Section {
                 Toggle(isOn: $model.soundEnabled) { Label(tr("提示音", "Chimes"), systemImage: "speaker.wave.2.fill") }
@@ -120,6 +193,7 @@ struct Preferences: View {
                 Text(tr("仅在此设备", "On this device"))
             } footer: {
                 Text(tr("关闭回顾窗口后，仍可在时间轴中补写总结。", "You can always add a reflection later in Timeline."))
+                    .font(type.subheadline)
             }
             Section {
                 Link(destination: URL(string: "https://toma.veilbrowsers.com/")!) {
@@ -129,9 +203,76 @@ struct Preferences: View {
                     Label(tr("隐私政策", "Privacy Policy"), systemImage: "hand.raised")
                 }
             }
+            #if os(macOS) && TOMA_DIRECT
+            SoftwareUpdateSettings()
+            #endif
         }
         .formStyle(.grouped)
         .navigationTitle(tr("设置", "Settings"))
         .navigationDestination(isPresented: $model.showCloud) { CloudSettings(model: $model) }
     }
 }
+
+#if os(macOS) && TOMA_DIRECT
+struct CheckForUpdatesButton: View {
+    @ObservedObject private var updates = DirectUpdates.shared
+
+    var body: some View {
+        Button(tr("检查更新…", "Check for Updates…"), systemImage: "arrow.triangle.2.circlepath") {
+            updates.checkForUpdates()
+        }
+        .disabled(!updates.canCheckForUpdates)
+        .accessibilityIdentifier("checkForUpdates")
+    }
+}
+
+private struct SoftwareUpdateSettings: View {
+    @Environment(\.tomaType) private var type
+    @ObservedObject private var updates = DirectUpdates.shared
+
+    private var version: String {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"
+        return tr("\(version)（\(build)）", "\(version) (\(build))")
+    }
+
+    private var lastCheck: String {
+        guard let date = updates.lastUpdateCheckDate else { return tr("尚未检查", "Never") }
+        return date.formatted(.dateTime.year().month().day().hour().minute().locale(AppLanguage.current.locale))
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent(tr("当前版本", "Current version"), value: version)
+                .accessibilityIdentifier("currentVersion")
+            Toggle(tr("自动检查更新", "Automatically check for updates"),
+                   isOn: $updates.automaticallyChecksForUpdates)
+                .accessibilityIdentifier("automaticUpdateChecks")
+            Toggle(tr("自动下载并安装更新", "Automatically download and install updates"),
+                   isOn: $updates.automaticallyDownloadsUpdates)
+                .disabled(!updates.automaticallyChecksForUpdates)
+                .accessibilityIdentifier("automaticUpdateDownloads")
+            LabeledContent(tr("上次检查", "Last checked"), value: lastCheck)
+                .accessibilityIdentifier("lastUpdateCheck")
+            HStack {
+                if updates.updateReady {
+                    Label(tr("更新已就绪", "Update ready"), systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("updateReady")
+                }
+                Spacer()
+                CheckForUpdatesButton().labelStyle(.titleOnly)
+            }
+        } header: {
+            Text(tr("软件更新", "Software Update"))
+        } footer: {
+            if updates.automaticallyChecksForUpdates && updates.automaticallyDownloadsUpdates {
+                Text(tr("每天检查一次。下载完成后，退出 Toma 时安装。关闭窗口不会退出应用。",
+                        "Checks daily and installs downloaded updates when you quit Toma. Closing the window keeps Toma running."))
+                    .font(type.subheadline)
+            }
+        }
+    }
+}
+#endif

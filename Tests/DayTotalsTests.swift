@@ -11,6 +11,69 @@ final class DayTotalsTests: XCTestCase {
 
     private let midnight = Date(timeIntervalSinceReferenceDate: 0) // 2001-01-01
 
+    func testMonthCoversWholeWeeksWithLocalFirstWeekdayAndLeapDay() throws {
+        var calendar = utc
+        calendar.firstWeekday = 2
+        let leapDay = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 2, day: 29)))
+        let february = TimelineMonth(model: Model(), day: leapDay, calendar: calendar, now: leapDay)
+        XCTAssertEqual(february.days.count, 35)
+        XCTAssertEqual(february.days.first, leapDay - 31 * 86_400) // Jan 29
+        XCTAssertEqual(february.days.last, leapDay + 3 * 86_400) // Mar 3
+        XCTAssertEqual(february.days[31], leapDay)
+
+        calendar.firstWeekday = 1
+        let sunday = TimelineMonth(model: Model(), day: leapDay, calendar: calendar, now: leapDay)
+        XCTAssertEqual(sunday.days.first, leapDay - 32 * 86_400)
+        XCTAssertEqual(sunday.days.last, leapDay + 2 * 86_400)
+        let march = TimelineMonth(model: Model(), day: leapDay + 86_400, calendar: calendar, now: leapDay)
+        XCTAssertEqual(march.days.count, 42)
+        XCTAssertTrue(march.days.contains(leapDay))
+    }
+
+    func testMonthSplitsOvernightVisitsAcrossNewYearAndKeepsVisibleAdjacentDays() throws {
+        var calendar = utc
+        calendar.firstWeekday = 1
+        var model = Model()
+        model.live = Session(phase: .running, name: "Study", origin: midnight - 600)
+        let now = midnight + 1_200
+        let january = TimelineMonth(model: model, day: now, calendar: calendar, now: now)
+        let lastDay = midnight - 86_400
+        XCTAssertEqual(january.days.first, lastDay)
+        let before = try XCTUnwrap(january.events[lastDay]?.first)
+        let after = try XCTUnwrap(january.events[midnight]?.first)
+        XCTAssertEqual(before.id, after.id)
+        XCTAssertEqual(before.end, midnight)
+        XCTAssertEqual(after.date, midnight)
+        XCTAssertEqual(before.seconds, 600)
+        XCTAssertEqual(after.seconds, 1_200)
+        XCTAssertEqual(after.completed, 1)
+        XCTAssertTrue(model.entries.isEmpty)
+        model.endSession(at: now)
+        let december = TimelineMonth(model: model, day: lastDay, calendar: calendar, now: now)
+        XCTAssertEqual(december.events, january.events)
+    }
+
+    func testMonthKeepsSameSessionVisitsInStartOrderAndCountsLiveOnlyOnce() throws {
+        let first = Entry(name: "Draft", date: midnight + 20, spans: [Span(.work, 180)], completed: 0)
+        let second = Entry(name: "Draft", date: midnight + 300, spans: [Span(.work, 60)],
+                           completed: 0, parentID: first.id)
+        var model = Model()
+        model.entries = [second, first]
+        let start = midnight + 1_000
+        model.resumeSession(first.id, at: start)
+        let active = model.live
+        let ids = [first.id, second.id, active.id]
+        func entries(_ now: Date) -> [Entry] {
+            TimelineMonth(model: model, day: midnight, calendar: utc, now: now).events[midnight] ?? []
+        }
+        XCTAssertEqual(entries(start).map(\.id), ids)
+        XCTAssertEqual(entries(start + 60).map(\.seconds), [180, 60, 60])
+        model.endSession(at: start + 90)
+        XCTAssertEqual(entries(start + 120).map(\.id), ids)
+        model.live = active // A stale active snapshot must not override a saved visit.
+        XCTAssertEqual(entries(start + 150).map(\.seconds), [180, 60, 90])
+    }
+
     func testTimeAndTomatoesCrossYearButFeedbackIdentityIsShared() throws {
         let parent = UUID()
         var timer = Session(phase: .running, name: "Docs", origin: midnight - 600, parentID: parent)

@@ -59,6 +59,7 @@ private struct Hand: View {
 }
 
 private struct Dial: View {
+    @Environment(\.tomaType) private var type
     let session: Session
     let side: CGFloat
     let color: Color
@@ -123,16 +124,20 @@ private struct Dial: View {
         if session.resting {
             Text(tr("第 \(session.round) 轮后 · \(session.restMinutes) 分钟\(remind ? "提醒" : "")",
                     "After round \(session.round) · \(session.restMinutes) min\(remind ? " alert" : "")"))
-                .font(.system(size: max(11, side * 0.04), weight: .medium))
+                .font(.system(size: max(type.minimum, 11, side * 0.04), weight: .medium))
+                #if os(macOS)
+                .lineLimit(2).multilineTextAlignment(.center)
+                #else
                 .lineLimit(1).minimumScaleFactor(0.75)
+                #endif
                 .frame(maxWidth: side * 0.65)
                 .foregroundStyle(.primary)
         } else {
             let progress = session.roundProgress(at: date)
             HStack(spacing: side * 0.016) {
                 Text(tr("第 \(session.round) 轮", "Round \(session.round)"))
-                    .font(.system(size: max(11, side * 0.039), weight: .medium))
-                    .foregroundStyle(.secondary).padding(.trailing, 4)
+                    .font(.system(size: max(type.minimum, 11, side * 0.039), weight: .medium))
+                    .foregroundStyle(type.secondary).padding(.trailing, 4)
                 ForEach(0..<4) { i in
                     let active = i == progress.inCycle && progress.total == session.completed
                     Circle().fill(
@@ -212,6 +217,7 @@ private struct DurationPicker: View {
 }
 
 private struct SessionActions: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -293,8 +299,11 @@ private struct SessionActions: View {
             }
             .buttonBorderShape(.capsule)
             .controlSize(compact ? .large : .extraLarge)
-            .font(.system(size: compact ? 15 : 17, weight: .semibold))
-            .lineLimit(1).minimumScaleFactor(0.77)
+            .font(.system(size: max(type.minimum, compact ? 15 : 17), weight: .semibold))
+            .lineLimit(1)
+            #if os(iOS)
+            .minimumScaleFactor(0.77)
+            #endif
             // Clear Home's accent so only the prominent action tints its glass.
             .tint(nil)
         }
@@ -313,6 +322,7 @@ private struct SessionActions: View {
 }
 
 struct Focus: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     let hasSidebar: Bool
     let finishSession: (UUID) -> Void
@@ -347,7 +357,7 @@ struct Focus: View {
                     Text(tr("专注时长 · \(model.minutes) 分钟", "Focus Duration · \(model.minutes) min"))
                     Image(systemName: "chevron.down").imageScale(.small)
                 }
-                .font(.subheadline.weight(.medium))
+                .font(type.subheadline.weight(.medium))
             }
             .buttonStyle(.glass)
             .controlSize(.large)
@@ -364,7 +374,7 @@ struct Focus: View {
                     }
                     Text(live.status(view.date)).foregroundStyle(.primary)
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: max(type.minimum, 15), weight: .semibold))
                 .foregroundStyle(.primary)
             }
         }
@@ -415,13 +425,13 @@ struct Focus: View {
                                 if model.draft.count > 60 { model.draft = String(model.draft.prefix(60)) }
                             }
                             .textFieldStyle(.plain)
-                            .font(.title3.weight(.medium))
+                            .font(type.title3.weight(.medium))
                             .multilineTextAlignment(.center)
                             .focused($focused).submitLabel(.go)
                             .onSubmit(start).accessibilityLabel(tr("事项名称，必填", "Session name, required"))
                             .accessibilityIdentifier("focusName")
                             .padding(.horizontal, 18)
-                            .frame(maxWidth: 330, minHeight: 48)
+                            .frame(maxWidth: max(330, type.minimum * 23), minHeight: 48)
                             .background(.quaternary.opacity(0.55), in: .capsule)
                             .overlay {
                                 Capsule().stroke(
@@ -438,7 +448,7 @@ struct Focus: View {
                                     Image(systemName: "arrow.up.right")
                                     Text(verbatim: item.name).lineLimit(1)
                                     Spacer()
-                                    Text(tr("继续专注", "Resume Focus")).font(.subheadline).fixedSize()
+                                    Text(tr("继续专注", "Resume Focus")).font(type.subheadline).fixedSize()
                                 }.frame(maxWidth: 300)
                             }
                             .buttonStyle(.glass)
@@ -472,9 +482,13 @@ struct Focus: View {
                             Color.clear.frame(height: 1)
                         }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(type.subheadline)
+                    .foregroundStyle(type.secondary)
+                    #if os(macOS)
+                    .lineLimit(2).multilineTextAlignment(.center)
+                    #else
                     .lineLimit(1).minimumScaleFactor(0.75)
+                    #endif
                     .frame(minHeight: 20).padding(.horizontal, 12)
                 }
                 .padding(.vertical, small ? 10 : 20)
@@ -538,17 +552,17 @@ struct Focus: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Label(item.name, systemImage: item.archived ? "archivebox" : "play.fill")
-                                    .font(.headline)
+                                    .font(type.headline)
                                 let date = item.lastUsed.formatted(
                                     Date.FormatStyle(date: .abbreviated, time: .shortened).locale(AppLanguage.current.locale))
                                 let time = duration(item.seconds)
                                 Text(tr("\(date) · 累计 \(time)", "\(date) · \(time) total"))
-                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .font(type.subheadline).foregroundStyle(.secondary)
                                 if let note = item.entries.lazy.compactMap({ model.feedback[$0.id]?.summaryPreview }).first {
                                     Text(verbatim: note).lineLimit(2).foregroundStyle(.secondary)
                                 }
                                 if item.archived {
-                                    Text(tr("将恢复并继续", "Resuming will unarchive this session.")).font(.caption)
+                                    Text(tr("将恢复并继续", "Resuming will unarchive this session.")).font(type.caption)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

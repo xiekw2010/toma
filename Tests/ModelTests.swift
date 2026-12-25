@@ -1,9 +1,28 @@
 import Foundation
 import ImageIO
+import SwiftUI
 import XCTest
 @testable import Toma
 
 final class ModelTests: XCTestCase {
+    #if os(macOS)
+    func testMacTextSizesPreserveHierarchyAndReadableMinimum() {
+        XCTAssertEqual(TomaTypography().minimum, 14)
+        XCTAssertEqual(TomaTypography(9).minimum, 14)
+        XCTAssertEqual(TomaTypography(100).minimum, 14)
+        for size in 14...18 {
+            let type = TomaTypography(size)
+            let detail = Font.system(size: CGFloat(size))
+            let body = Font.system(size: CGFloat(size + 2))
+            XCTAssertEqual(type.caption, detail)
+            XCTAssertEqual(type.subheadline, detail)
+            XCTAssertEqual(type.row, body)
+            XCTAssertEqual(type.body, body)
+            XCTAssertEqual(type.headline, body.weight(.semibold))
+        }
+    }
+    #endif
+
     func testSummaryPreviewCompactsWhitespaceWithoutChangingTheOriginal() {
         XCTAssertNil(SessionFeedback(mood: .neutral).summaryPreview)
         XCTAssertNil(SessionFeedback(note: "  \n\t　 ").summaryPreview)

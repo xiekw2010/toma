@@ -50,12 +50,13 @@ private struct TimeStrip: View {
     }
 }
 
-private struct WeekButtonStyle: ButtonStyle {
+private struct CalendarButtonStyle: ButtonStyle {
+    @Environment(\.tomaType) private var type
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.medium))
+            .font(type.body.weight(.medium))
             .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.55))
             #if os(iOS)
             .frame(minWidth: 44, minHeight: 44)
@@ -67,9 +68,129 @@ private struct WeekButtonStyle: ButtonStyle {
     }
 }
 
+private struct MonthGrid: View {
+    let month: TimelineMonth
+    @Binding var day: Date
+    let activeID: UUID
+    let wide: Bool
+    let open: (Entry, Date) -> Void
+    @Environment(\.calendar) private var calendar
+    @Environment(\.tomaType) private var type
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var showTitles: Bool { wide && textSize <= .xLarge }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(month.days.prefix(7), id: \.self) { date in
+                    Text(date, format: .dateTime.weekday(showTitles ? .abbreviated : .narrow))
+                        .font(type.caption.weight(.medium))
+                        .foregroundStyle(type.secondary)
+                        .padding(.leading, showTitles ? 7 : 0)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: showTitles ? .leading : .center)
+                }
+            }
+            .padding(.bottom, 8)
+            ForEach(0..<(month.days.count / 7), id: \.self) { week in
+                Divider()
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(month.days[(week * 7)..<(week * 7 + 7)], id: \.self) { date in
+                        cell(date, visits: month.events[date] ?? [])
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func cell(_ date: Date, visits: [Entry]) -> some View {
+        let selected = calendar.isDate(day, inSameDayAs: date)
+        let isToday = calendar.isDateInToday(date)
+        let adjacent = !calendar.isDate(day, equalTo: date, toGranularity: .month)
+        let name = date.formatted(.dateTime.year().month().day().weekday().locale(AppLanguage.current.locale))
+        let limit = visits.count > 3 ? 2 : 3
+        return VStack(alignment: .leading, spacing: 2) {
+            Button { day = date } label: {
+                VStack(spacing: 2) {
+                    Text(verbatim: TimelineFormat.day(date, in: calendar))
+                        .font(type.headline.monospacedDigit())
+                        .foregroundStyle(selected ? Color.white : isToday ? Color.tomatoInk : Color.primary)
+                        .frame(minWidth: 30, minHeight: 28)
+                        .background {
+                            if selected { RoundedRectangle(cornerRadius: 9).fill(Color.tomatoInk) }
+                            else if isToday { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.tomatoInk) }
+                        }
+                    if !showTitles {
+                        HStack(spacing: 3) {
+                            ForEach(visits.suffix(3)) { entry in
+                                Circle().fill(marker(entry)).frame(width: 5, height: 5)
+                            }
+                        }
+                        .frame(height: 5)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: showTitles ? .leading : .center)
+                .frame(minHeight: showTitles ? 32 : 44)
+                .contentShape(.rect)
+            }
+            .accessibilityLabel(name)
+            .accessibilityValue(tr("\(visits.count) 次专注", visits.count == 1 ? "1 entry" : "\(visits.count) entries"))
+            .accessibilityIdentifier(isToday ? "calendarToday" : "calendarDay-\(Int(date.timeIntervalSince1970))")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if showTitles {
+                ForEach(visits.prefix(limit)) { entry in
+                    let clock = TimelineFormat.clock(entry.date, in: calendar)
+                    let detail = entry.id == activeID && isToday ? tr("进行中", "In progress") : duration(entry.seconds)
+                    Button { open(entry, date) } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(marker(entry)).frame(width: 6, height: 6)
+                            Text(verbatim: clock).monospacedDigit().foregroundStyle(type.secondary).fixedSize()
+                            Text(verbatim: entry.name).fontWeight(entry.id == activeID ? .semibold : .regular)
+                                .lineLimit(1).truncationMode(.tail)
+                        }
+                        .font(type.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .help("\(clock)  \(entry.name) · \(detail)")
+                    .accessibilityValue(detail)
+                    .accessibilityIdentifier("calendarVisit")
+                }
+                if visits.count > limit {
+                    let extra = visits.count - limit
+                    Menu(tr("另有 \(extra) 次", "+\(extra) more")) {
+                        ForEach(visits.dropFirst(limit)) { entry in
+                            let time = TimelineFormat.clock(entry.date, in: calendar)
+                            Button("\(time)  \(entry.name)") { open(entry, date) }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .font(type.caption.weight(.medium)).foregroundStyle(type.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, showTitles ? 4 : 0)
+        .padding(.vertical, showTitles ? 4 : 1)
+        .frame(maxWidth: .infinity, minHeight: showTitles ? max(100, type.minimum * 3.8 + 48) : 46,
+               alignment: .topLeading)
+        .opacity(adjacent ? 0.45 : 1)
+        .disabled(date > .now)
+    }
+
+    private func marker(_ entry: Entry) -> Color {
+        entry.id == activeID ? .tea : .tomato
+    }
+}
+
 struct History: View {
+    private enum CalendarMode { case month, week }
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     @State private var selected: UUID?
+    @State private var selectedVisit: UUID?
+    @State private var mode = CalendarMode.month
     @EnvironmentObject private var commands: LibraryCommands
     @State private var day: Date = .now
     @Environment(\.calendar) private var calendar
@@ -77,77 +198,118 @@ struct History: View {
     @Namespace private var weekSelection
 
     private var week: [Date] {
-        let monday = -((calendar.component(.weekday, from: day) + 5) % 7)
-        let start = calendar.startOfDay(for: day)
-        return (0..<7).compactMap { calendar.date(byAdding: .day, value: monday + $0, to: start) }
+        let start = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? calendar.startOfDay(for: day)
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private var weekNavigation: some View {
-        HStack(spacing: 0) {
-            Button(tr("上一周", "Previous Week"), systemImage: "chevron.left") { advance(-7) }
-                .labelStyle(.iconOnly)
+    private var navigation: some View {
+        let monthly = mode == .month
+        return HStack(spacing: 0) {
             Button(tr("今天", "Today")) { day = .now }
-            Button(tr("下一周", "Next Week"), systemImage: "chevron.right") { advance(7) }
+                .disabled(calendar.isDateInToday(day))
+                .padding(.trailing, 5)
+            Button(monthly ? tr("上个月", "Previous Month") : tr("上一周", "Previous Week"),
+                   systemImage: "chevron.left") { advance(-1) }
                 .labelStyle(.iconOnly)
-                .disabled(week.contains(where: calendar.isDateInToday))
+                .accessibilityIdentifier("timelinePrevious")
+            Button(monthly ? tr("下个月", "Next Month") : tr("下一周", "Next Week"),
+                   systemImage: "chevron.right") { advance(1) }
+                .labelStyle(.iconOnly)
+                .disabled(monthly ? calendar.isDate(day, equalTo: .now, toGranularity: .month)
+                                  : week.contains(where: calendar.isDateInToday))
+                .accessibilityIdentifier("timelineNext")
         }
-        .buttonStyle(WeekButtonStyle())
+        .buttonStyle(CalendarButtonStyle())
         .fixedSize()
     }
 
-    private var datePicker: some View {
-        DatePicker(tr("日期", "Date"), selection: $day, in: ...Date.now, displayedComponents: .date)
-            .labelsHidden().datePickerStyle(.compact)
+    @ViewBuilder private var dateLabel: some View {
+        if mode == .month {
+            Text(day, format: .dateTime.year().month(.wide)).font(type.title3.bold())
+                .accessibilityIdentifier("timelineMonth")
+        } else {
+            DatePicker(tr("日期", "Date"), selection: $day, in: ...Date.now, displayedComponents: .date)
+                .labelsHidden().datePickerStyle(.compact)
+        }
     }
 
-    private var dayPicker: some View {
-        VStack(spacing: 16) {
+    private var modePicker: some View {
+        Picker(tr("日历视图", "Calendar view"), selection: $mode) {
+            Text(tr("周", "Week")).tag(CalendarMode.week)
+            Text(tr("月", "Month")).tag(CalendarMode.month)
+        }
+        .labelsHidden().pickerStyle(.segmented)
+        .frame(width: 144)
+        .accessibilityIdentifier("calendarMode")
+    }
+
+    private func dayPicker(month: TimelineMonth?, wide: Bool) -> some View {
+        VStack(spacing: 12) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    datePicker.fixedSize()
+                HStack(spacing: 12) {
+                    navigation
+                    dateLabel.fixedSize()
                     Spacer(minLength: 0)
-                    weekNavigation
+                    modePicker
                 }
                 VStack(spacing: 4) {
-                    datePicker
-                    weekNavigation
-                }
-            }
-            HStack(spacing: 0) {
-                ForEach(week, id: \.self) { date in
-                    let selected = calendar.isDate(date, inSameDayAs: day)
-                    Button { day = date } label: {
-                        VStack(spacing: 4) {
-                            Text(date, format: .dateTime.weekday(.narrow))
-                                .font(.caption)
-                                .foregroundStyle(.primary)
-                            Text(verbatim: TimelineFormat.day(date, in: calendar))
-                                .font(.headline.monospacedDigit())
-                                .foregroundStyle(selected ? Color.white : Color.primary)
-                                .frame(maxWidth: 36, minHeight: 36)
-                                .background {
-                                    if selected {
-                                        Circle().fill(Color.tomatoInk)
-                                            .matchedGeometryEffect(id: week.first ?? date, in: weekSelection)
-                                    }
-                                }
-                        }
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(.rect)
+                    HStack {
+                        dateLabel
+                        Spacer()
+                        modePicker
                     }
-                    .buttonStyle(.plain)
-                    .disabled(date > .now)
-                    .accessibilityLabel(date.formatted(.dateTime.month().day().weekday().locale(AppLanguage.current.locale)))
-                    .accessibilityIdentifier("timelineWeekday-\(calendar.component(.weekday, from: date))")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    navigation
                 }
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: calendar.component(.weekday, from: day))
+            if let month {
+                MonthGrid(month: month, day: $day, activeID: model.live.id, wide: wide) { entry, date in
+                    day = date
+                    selectedVisit = entry.id
+                    selected = entry.sessionID
+                }
+            } else {
+                weekStrip
+            }
         }
         .padding(.vertical, 8)
+    }
+
+    private var weekStrip: some View {
+        HStack(spacing: 0) {
+            ForEach(week, id: \.self) { date in
+                let selected = calendar.isDate(date, inSameDayAs: day)
+                Button { day = date } label: {
+                    VStack(spacing: 4) {
+                        Text(date, format: .dateTime.weekday(.narrow))
+                            .font(type.caption)
+                            .foregroundStyle(.primary)
+                        Text(verbatim: TimelineFormat.day(date, in: calendar))
+                            .font(type.headline.monospacedDigit())
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .frame(maxWidth: 36, minHeight: 36)
+                            .background {
+                                if selected {
+                                    Circle().fill(Color.tomatoInk)
+                                        .matchedGeometryEffect(id: week.first ?? date, in: weekSelection)
+                                }
+                            }
+                    }
+                    .lineLimit(1)
+                    #if os(iOS)
+                    .minimumScaleFactor(0.75)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    #endif
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(date > .now)
+                .accessibilityLabel(date.formatted(.dateTime.month().day().weekday().locale(AppLanguage.current.locale)))
+                .accessibilityIdentifier("timelineWeekday-\(calendar.component(.weekday, from: date))")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: calendar.component(.weekday, from: day))
     }
 
     var body: some View {
@@ -155,7 +317,7 @@ struct History: View {
         // Swap the split view's detail in place on Mac. Pushing a second
         // AppKit-backed List over the date picker caused a layout loop.
         if let selected, model.library.contains(where: { $0.id == selected }) {
-            SessionDetail(id: selected, model: $model, embedded: true, fromDay: day) {
+            SessionDetail(id: selected, model: $model, embedded: true, fromDay: day, fromVisit: selectedVisit) {
                 self.selected = nil
             }
         } else {
@@ -163,23 +325,35 @@ struct History: View {
         }
         #else
         timeline.navigationDestination(item: $selected) { id in
-            SessionDetail(id: id, model: $model, fromDay: day)
+            SessionDetail(id: id, model: $model, fromDay: day, fromVisit: selectedVisit)
         }
         #endif
     }
 
-    @ViewBuilder private var timeline: some View {
-        let entries = model.library.compactMap { item in
-            DaySession(item: item, day: day, calendar: calendar)
-        }.sorted { $0.latest.date > $1.latest.date }
+    private var timeline: some View {
+        let report = TimelineDay(model: model, day: day, calendar: calendar)
+        let month = mode == .month ? TimelineMonth(model: model, day: day, calendar: calendar, now: .now) : nil
+        return GeometryReader { pane in
+            let wide = pane.size.width >= max(720, type.minimum * 54)
+            TimelineView(.periodic(from: .now, by: model.live.idle ? 60 : 1)) { context in
+                timelineList(report.rows(at: context.date), month: month, wide: wide)
+                    .onChange(of: calendar.startOfDay(for: context.date)) { previous, today in
+                        if calendar.isDate(day, inSameDayAs: previous) { day = today }
+                    }
+            }
+        }
+        .navigationTitle(Page.timeline.title)
+    }
+
+    private func timelineList(_ entries: [DaySession], month: TimelineMonth?, wide: Bool) -> some View {
         List {
-            Section { dayPicker.listRowSeparator(.hidden) }
+            Section { dayPicker(month: month, wide: wide).listRowSeparator(.hidden) }
             Section {
                 if entries.isEmpty {
                     ContentUnavailableView {
                         Label(tr("当天没有专注记录", "No Focus Entries for This Day"), systemImage: "timer")
                     } description: {
-                        Text(tr("结束专注后，记录会显示在这里。", "Entries appear here when you finish focusing."))
+                        Text(tr("开始专注后，记录会显示在这里。", "Entries appear here when you start focusing."))
                     } actions: {
                         Button(model.live.idle ? tr("去专注", "Go to Focus") : tr("回到计时器", "Back to Timer")) { model.tab = .focus }
                             .buttonStyle(.glass)
@@ -190,7 +364,7 @@ struct History: View {
                 }
                 ForEach(entries) { entry in
                     HStack(spacing: 12) {
-                        Button { selected = entry.id } label: {
+                        Button { selectedVisit = nil; selected = entry.id } label: {
                             EntrySummary(entry: entry, feedback: model.feedback[entry.latest.id])
                                 .contentShape(.rect)
                         }
@@ -227,38 +401,23 @@ struct History: View {
                         }
                     }
                     .textCase(nil)
+                    #if os(macOS)
+                    .font(type.subheadline.weight(.medium))
+                    .foregroundStyle(type.secondary)
+                    #endif
                 }
             }
         }
-        .navigationTitle(Page.timeline.title)
     }
 
-    private func advance(_ days: Int) {
-        day = min(.now, calendar.date(byAdding: .day, value: days, to: day) ?? day)
-    }
-}
-
-/// Only totals and time bars use the clipped pieces. A deletion or edit
-/// always targets the full, unsliced record retained by SessionItem.
-private struct DaySession: Identifiable {
-    let item: SessionItem
-    let visits: [Entry]
-    let latest: Entry
-    var id: UUID { item.id }
-    var name: String { item.name }
-    var seconds: Int { visits.reduce(0) { $0 + $1.seconds } }
-    var completed: Int { visits.reduce(0) { $0 + $1.completed } }
-
-    init?(item: SessionItem, day: Date, calendar: Calendar) {
-        let parts = item.entries.compactMap { $0.portion(on: day, calendar: calendar) }
-        guard let latest = parts.first else { return nil }
-        self.item = item
-        self.visits = parts
-        self.latest = latest
+    private func advance(_ step: Int) {
+        let unit: Calendar.Component = mode == .month ? .month : .weekOfYear
+        day = min(.now, calendar.date(byAdding: unit, value: step, to: day) ?? day)
     }
 }
 
 private struct EntrySummary: View {
+    @Environment(\.tomaType) private var type
     let entry: DaySession
     let feedback: SessionFeedback?
     @Environment(\.calendar) private var calendar
@@ -267,7 +426,8 @@ private struct EntrySummary: View {
         let times = entry.visits.map { visit in
             let start = TimelineFormat.clock(
                 visit.date, in: calendar, seconds: visit.end.timeIntervalSince(visit.date) < 60)
-            return start + " – " + TimelineFormat.endLabel(for: visit, in: calendar)
+            let active = visit.id == entry.item.activeID && calendar.isDateInToday(visit.date)
+            return start + " – " + (active ? tr("现在", "Now") : TimelineFormat.endLabel(for: visit, in: calendar))
         }.joined(separator: "  ·  ")
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
@@ -292,16 +452,16 @@ private struct EntrySummary: View {
                     count
                 }
             }
-            .font(.subheadline.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(type.subheadline.monospacedDigit())
+            .foregroundStyle(type.secondary)
             if let preview = feedback?.summaryPreview {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "quote.opening")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(type.caption)
+                        .foregroundStyle(type.secondary)
                         .accessibilityHidden(true)
                     Text(verbatim: preview)
-                        .font(.callout)
+                        .font(type.callout)
                         .foregroundStyle(.primary.opacity(0.82))
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
@@ -323,7 +483,7 @@ private struct EntrySummary: View {
 
     private var title: some View {
         HStack(spacing: 5) {
-            Text(verbatim: entry.name).font(.headline).lineLimit(2)
+            Text(verbatim: entry.name).font(type.headline).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let mood = feedback?.mood {
                 MoodFace(mood: mood)
@@ -335,7 +495,7 @@ private struct EntrySummary: View {
     }
 
     private var value: some View {
-        Text(duration(entry.seconds)).font(.body.monospacedDigit().weight(.semibold))
+        Text(duration(entry.seconds)).font(type.body.monospacedDigit().weight(.semibold))
     }
 
     private var count: some View {
@@ -375,16 +535,18 @@ private struct Segment: Identifiable {
 }
 
 struct SessionDetail: View {
+    @Environment(\.tomaType) private var type
     let id: UUID
     @Binding var model: Model
     var embedded = false
     var fromDay: Date?
+    var fromVisit: UUID?
     var back: (() -> Void)? = nil
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var commands: LibraryCommands
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
-    @State private var expanded: UUID?
+    @State private var expanded: Set<UUID> = []
 
     var body: some View {
         let item = model.library.first { $0.id == id }
@@ -392,9 +554,10 @@ struct SessionDetail: View {
             if let item {
                 #if os(macOS)
                 GeometryReader { pane in
-                    // Keep the list's native insets and give the whole detail column room.
+                    // Keep labels and right-aligned durations within reading distance.
+                    let inset = pane.size.width < 600 ? 8 : max(16, (pane.size.width - 864) / 2)
                     visits(item)
-                        .safeAreaPadding(.horizontal, pane.size.width < 600 ? 8 : 16)
+                        .safeAreaPadding(.horizontal, inset)
                 }
                 #else
                 visits(item)
@@ -439,7 +602,8 @@ struct SessionDetail: View {
     }
 
     private func visits(_ item: SessionItem) -> some View {
-        let groups = Dictionary(grouping: item.entries) { calendar.startOfDay(for: $0.date) }
+        let current = item.currentVisit(model.live)
+        let groups = item.visitDays(current: current, calendar: calendar)
         return ScrollViewReader { proxy in
             List {
                 Section {
@@ -457,22 +621,27 @@ struct SessionDetail: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     #endif
-                    header(item)
+                    header(item, current: current)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     if item.archived {
                         Label(tr("已归档，继续专注时将自动恢复。", "Archived. Resume focus to restore this session."), systemImage: "archivebox")
-                            .foregroundStyle(.secondary).font(.subheadline)
+                            .foregroundStyle(type.secondary).font(type.subheadline)
                     }
                 }
-                if item.entries.isEmpty {
-                    Text(tr("本次专注结束后，记录会显示在这里。", "This entry will appear here when you finish focusing."))
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(groups.keys.sorted(by: >), id: \.self) { day in
-                    let records = groups[day] ?? []
+                ForEach(groups) { group in
+                    let day = group.id
                     Section {
-                        ForEach(records) { entry in
+                        if let live = group.current {
+                            TimelineView(.periodic(from: live.anchor, by: 1)) { context in
+                                if let entry = live.reportingEntry(at: context.date, includingEmpty: true) {
+                                    VisitRow(item: item, entry: entry, expanded: $expanded,
+                                             status: live.status(context.date))
+                                }
+                            }
+                            .id(live.id)
+                        }
+                        ForEach(group.entries) { entry in
                             VisitRow(item: item, entry: entry, expanded: $expanded)
                                 .id(entry.id)
                                 .contextMenu {
@@ -491,27 +660,36 @@ struct SessionDetail: View {
                     } header: {
                         HStack {
                             if calendar.isDateInToday(day) {
-                                Text(tr("今天", "Today")).font(.headline)
+                                Text(tr("今天", "Today")).font(type.headline)
                             } else if calendar.isDateInYesterday(day) {
-                                Text(tr("昨天", "Yesterday")).font(.headline)
+                                Text(tr("昨天", "Yesterday")).font(type.headline)
                             }
                             Text(day, format: .dateTime.year().month().day())
                             Spacer()
                             // Visits remain whole here. Daily totals are split at midnight
                             // in the timeline, so don't label a whole overnight visit as one day.
-                            Text(tr("\(records.count) 次专注", records.count == 1 ? "1 entry" : "\(records.count) entries"))
+                            Text(tr("\(group.count) 次专注", group.count == 1 ? "1 entry" : "\(group.count) entries"))
                         }
                         .textCase(nil)
+                        #if os(macOS)
+                        .font(type.subheadline.weight(.medium))
+                        .foregroundStyle(type.secondary)
+                        #endif
                     }
                 }
             }
             .accessibilityIdentifier("library-detail")
             .task(id: id) {
-                guard let fromDay, let target = item.entries.first(where: {
+                expanded.removeAll()
+                guard let fromDay else { return }
+                let active = current?.reportingEntry(at: .now, includingEmpty: true)
+                let picked = item.entries.first { $0.id == fromVisit }
+                let target = picked ?? active?.portion(on: fromDay, calendar: calendar) ?? item.entries.first {
                     $0.portion(on: fromDay, calendar: calendar) != nil
-                }) else { return }
-                expanded = target.id
-                if target.id != item.entries.first?.id {
+                }
+                guard let target else { return }
+                expanded.insert(target.id)
+                if target.id != (current?.id ?? item.entries.first?.id) {
                     await Task.yield()
                     proxy.scrollTo(target.id, anchor: .top)
                 }
@@ -540,21 +718,21 @@ struct SessionDetail: View {
         }
     }
 
-    private func header(_ item: SessionItem) -> some View {
+    private func header(_ item: SessionItem, current: Session?) -> some View {
         let title = VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: item.name).font(.largeTitle.bold())
+            Text(verbatim: item.name).font(type.largeTitle.bold())
                 .fixedSize(horizontal: false, vertical: true)
             Group {
-                if item.isActive(in: model) {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        metrics(item, current: model.live.focusTotals(at: context.date))
+                if let current {
+                    TimelineView(.periodic(from: current.anchor, by: 1)) { context in
+                        metrics(item, current: current.focusTotals(at: context.date))
                     }
                 } else {
                     metrics(item, current: FocusTotals())
                 }
             }
-            .font(.subheadline.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(type.subheadline.monospacedDigit())
+            .foregroundStyle(type.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         let play = SessionPlayButton(item: item, model: $model, prominent: true)
@@ -573,9 +751,11 @@ struct SessionDetail: View {
 }
 
 private struct VisitRow: View {
+    @Environment(\.tomaType) private var type
     let item: SessionItem
     let entry: Entry
-    @Binding var expanded: UUID?
+    @Binding var expanded: Set<UUID>
+    var status: String? = nil
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var commands: LibraryCommands
     @Environment(\.calendar) private var calendar
@@ -587,11 +767,13 @@ private struct VisitRow: View {
     #endif
 
     private var feedback: SessionFeedback { store.model.feedback[entry.id] ?? SessionFeedback() }
-    private var isExpanded: Bool { expanded == entry.id }
+    private var isExpanded: Bool { expanded.contains(entry.id) }
     private var start: String {
         TimelineFormat.clock(entry.date, in: calendar, seconds: entry.end.timeIntervalSince(entry.date) < 60)
     }
-    private var end: String { TimelineFormat.endLabel(for: entry, in: calendar) }
+    private var end: String {
+        status == nil ? TimelineFormat.endLabel(for: entry, in: calendar) : tr("现在", "Now")
+    }
     private var goal: String {
         let goal = feedback.goal.trimmingCharacters(in: .whitespacesAndNewlines)
         return goal.isEmpty ? tr("专注记录", "Focus entry") : goal
@@ -600,8 +782,13 @@ private struct VisitRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    expanded = isExpanded ? nil : entry.id
+                // Keep the preceding rows at their current heights and avoid
+                // animating the entire List when a single detail changes.
+                var change = Transaction()
+                change.scrollContentOffsetAdjustmentBehavior = .disabled
+                withTransaction(change) {
+                    if isExpanded { expanded.remove(entry.id) }
+                    else { expanded.insert(entry.id) }
                 }
             } label: {
                 HStack(alignment: .top, spacing: 9) {
@@ -611,10 +798,11 @@ private struct VisitRow: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(verbatim: goal).font(.headline)
+                            Text(verbatim: status ?? goal).font(type.headline)
+                                .foregroundStyle(status == nil ? Color.primary : Color.accentColor)
                                 .lineLimit(isExpanded ? nil : 2)
                             Spacer(minLength: 2)
-                            Text(duration(entry.seconds)).font(.subheadline.weight(.semibold))
+                            Text(duration(entry.seconds)).font(type.row.weight(.semibold))
                                 .monospacedDigit().layoutPriority(1)
                         }
                         ViewThatFits(in: .horizontal) {
@@ -630,27 +818,28 @@ private struct VisitRow: View {
                                 count
                             }
                         }
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(type.subheadline).foregroundStyle(type.secondary)
                         if !isExpanded, let preview = feedback.summaryPreview {
-                            Text(verbatim: preview).font(.callout).foregroundStyle(.secondary)
+                            Text(verbatim: preview).font(type.callout).foregroundStyle(type.secondary)
                                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         }
                         TimeStrip(spans: entry.spans).frame(maxWidth: 164).frame(height: 4)
                             .padding(.top, 3)
                     }
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .font(type.caption.weight(.medium)).foregroundStyle(type.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0)).padding(.top, 4)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isExpanded)
                 }
                 .padding(.vertical, 4)
                 .multilineTextAlignment(.leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("visitRow")
+            .accessibilityIdentifier(status == nil ? "visitRow" : "liveVisitRow")
             .accessibilityHint(isExpanded ? tr("收起明细", "Hide details") : tr("展开明细", "Show details"))
             if isExpanded {
-                reflection
+                if status == nil { reflection }
                 Divider()
                 ForEach(segments) { segment in
                     segmentRow(segment)
@@ -658,15 +847,17 @@ private struct VisitRow: View {
                 HStack {
                     let time = duration(Int(entry.spans.sum()))
                     Text(tr("总经过时间 \(time)", "Elapsed time \(time)"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(type.secondary)
                     Spacer()
-                    Button(tr("删除这次专注", "Delete Focus Entry"), systemImage: "trash", role: .destructive) {
-                        commands.prompt = .deleteVisit(item, entry)
+                    if status == nil {
+                        Button(tr("删除这次专注", "Delete Focus Entry"), systemImage: "trash", role: .destructive) {
+                            commands.prompt = .deleteVisit(item, entry)
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(tr("删除这次专注", "Delete Focus Entry"))
+                        .accessibilityIdentifier("deleteVisit")
                     }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(tr("删除这次专注", "Delete Focus Entry"))
-                    .accessibilityIdentifier("deleteVisit")
                 }
-                .font(.subheadline)
+                .font(type.subheadline)
             }
         }
         .padding(.vertical, 10)
@@ -685,14 +876,14 @@ private struct VisitRow: View {
             #endif
         } label: {
             HStack {
-                Text(tr("专注回顾", "Reflection")).font(.subheadline.weight(.medium))
+                Text(tr("专注回顾", "Reflection")).font(type.subheadline.weight(.medium))
                 if let mood = feedback.mood {
-                    Text(mood.title).font(.subheadline).foregroundStyle(.secondary)
+                    Text(mood.title).font(type.subheadline).foregroundStyle(type.secondary)
                         .accessibilityIdentifier("savedMood")
                 }
                 Spacer()
                 Label(hasNote ? tr("编辑总结", "Edit") : tr("添加总结", "Add"), systemImage: "square.and.pencil")
-                    .font(.subheadline).foregroundStyle(.tint)
+                    .font(type.subheadline).foregroundStyle(.tint)
             }
             .contentShape(.rect)
         }
@@ -702,6 +893,10 @@ private struct VisitRow: View {
         if hasNote {
             Text(verbatim: feedback.note)
                 .fixedSize(horizontal: false, vertical: true)
+                #if os(macOS)
+                .frame(maxWidth: 600, alignment: .leading)
+                .lineSpacing(3)
+                #endif
                 .textSelection(.enabled)
                 .accessibilityIdentifier("savedNote")
         }
@@ -718,24 +913,28 @@ private struct VisitRow: View {
 
     private func segmentRow(_ segment: Segment) -> some View {
         let span = segment.span
-        return HStack {
+        return HStack(spacing: 8) {
             Circle().fill(span.kind.color).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 4) {
                 Text(segment.label)
-                Text(segment.timeRange(in: calendar)).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                Text(segment.timeRange(in: calendar)).monospacedDigit().font(type.caption).foregroundStyle(type.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(span.seconds < 1 ? tr("不足 1 秒", "Under 1s") : duration(Int(span.seconds))).monospacedDigit()
+                    #if os(macOS)
+                    .fontWeight(.medium)
+                    #endif
                 if span.kind == .rest, let goal = span.goal, span.seconds - goal >= 1 {
                     let extra = duration(Int(span.seconds - goal))
                     Text(tr("超出 \(extra)", "\(extra) over"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(type.caption).foregroundStyle(type.secondary)
                 }
             }
+            .layoutPriority(1)
         }
-        .font(.subheadline)
+        .font(type.row)
         .accessibilityElement(children: .combine)
     }
 }

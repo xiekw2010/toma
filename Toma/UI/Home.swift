@@ -38,6 +38,7 @@ func completedPomodoros(_ count: Int) -> String {
 }
 
 private struct CompletedTomatoes: View {
+    @Environment(\.tomaType) private var type
     let count: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -55,22 +56,23 @@ private struct CompletedTomatoes: View {
             }
             if count > visible {
                 Text(verbatim: "+\(count - visible)")
-                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .font(type.subheadline.weight(.medium).monospacedDigit())
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(type.secondary)
                     .lineLimit(1)
                     .padding(.leading, 2)
                     .layoutPriority(1)
                     .contentTransition(reduceMotion ? .identity : .numericText())
             }
         }
-        .frame(height: visible > 0 ? 20 : 0)
+        .frame(height: visible > 0 ? max(20, type.minimum + 4) : 0)
         .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.25), value: count)
         .accessibilityHidden(true)
     }
 }
 
 private struct Today: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     var body: some View {
         TimelineView(.periodic(from: .now, by: model.live.phase == .running ? 1 : 60)) { _ in
@@ -86,16 +88,29 @@ private struct Today: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(tr("今日专注", "Focus today"))
-                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .lineLimit(1)
+                        #if os(iOS)
+                        .minimumScaleFactor(0.65)
+                        #endif
                     Spacer()
                     Image(systemName: "chevron.right")
                 }
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(type.subheadline).foregroundStyle(type.secondary)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                #if os(macOS)
+                ViewThatFits(in: .horizontal) {
+                    Text(time).fixedSize()
+                    Text(verbatim: clockString(Double(totals.seconds)))
+                }
+                .font(.system(size: type.minimum + 7, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                #else
                 Text(time)
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.66)
+                #endif
                 CompletedTomatoes(count: totals.completed)
             }
             .padding(18)
@@ -109,6 +124,7 @@ private struct Today: View {
 }
 
 private struct ReturnToTimer: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     private var symbol: String {
         switch model.live.phase {
@@ -130,12 +146,16 @@ private struct ReturnToTimer: View {
                 Spacer(minLength: 1)
                 TimelineView(.periodic(from: .now, by: 1)) { view in
                     Text(verbatim: model.live.timer(view.date)).monospacedDigit().lineLimit(1)
+                        #if os(macOS)
+                        .fixedSize()
+                        #else
                         .minimumScaleFactor(0.75)
+                        #endif
                 }
                 .layoutPriority(1)
                 Image(systemName: "chevron.right").imageScale(.small)
             }
-            .font(.subheadline.weight(.medium))
+            .font(type.subheadline.weight(.medium))
             .foregroundStyle(.primary)
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
@@ -195,6 +215,7 @@ struct Home: View {
 }
 
 private struct HomeContent: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     let finishSession: (UUID) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -300,6 +321,9 @@ private struct HomeContent: View {
             }
         }
         .listStyle(.sidebar)
+        #if os(macOS)
+        .font(type.body)
+        #endif
     }
 
     private var sidebarFooter: some View {
@@ -322,7 +346,7 @@ private struct HomeContent: View {
                 model.showCloud = true
             } label: {
                 Label(model.syncTitle, systemImage: model.syncIcon)
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(type.subheadline).foregroundStyle(type.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18).padding(.vertical, 10)
             }.buttonStyle(.plain)
@@ -364,7 +388,7 @@ private struct HomeContent: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let warning = model.storageWarning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.medium))
+                    .font(type.subheadline.weight(.medium))
                     .padding(12)
                     .frame(maxWidth: .infinity)
                     .background(.orange.opacity(0.16))
@@ -373,7 +397,7 @@ private struct HomeContent: View {
         .overlay(alignment: .top) {
             if let notice {
                 Text(notice)
-                    .font(.subheadline.weight(.medium))
+                    .font(type.subheadline.weight(.medium))
                     .padding(.horizontal, 19).padding(.vertical, 12)
                     .glassEffect()
                     .padding(.top, 12)

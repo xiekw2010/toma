@@ -153,6 +153,7 @@ extension SessionItem {
 }
 
 struct SessionPlayButton: View {
+    @Environment(\.tomaType) private var type
     let item: SessionItem
     @Binding var model: Model
     var prominent = false
@@ -166,13 +167,15 @@ struct SessionPlayButton: View {
                     commands.play(item, model: $model)
                 } label: {
                     Label(active ? tr("回到计时器", "Back to Timer") : tr("继续专注", "Resume Focus"), systemImage: active ? "timer" : "play.fill")
-                        .font(.headline)
+                        .font(type.headline)
+                        .labelStyle(.titleAndIcon)
+                        .fixedSize(horizontal: true, vertical: false)
                         .frame(minWidth: 96)
                         #if os(iOS)
                         .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .phone ? .infinity : nil)
                         #endif
                 }
-                .buttonStyle(.glassProminent).controlSize(.large)
+                .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
             } else {
                 Button {
                     commands.play(item, model: $model)
@@ -180,12 +183,12 @@ struct SessionPlayButton: View {
                     if active {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: model.live.timer(context.date))
-                                .font(.subheadline.monospacedDigit().weight(.medium))
+                                .font(type.subheadline.monospacedDigit().weight(.medium))
                                 .lineLimit(1).foregroundStyle(.tint)
                         }
                     } else {
                         Image(systemName: "play.fill")
-                            .font(.caption.bold()).foregroundStyle(.tint)
+                            .font(type.caption.bold()).foregroundStyle(.tint)
                             #if os(iOS)
                             .frame(width: 34, height: 34)
                             #else
@@ -235,6 +238,7 @@ struct SessionMenu: View {
 }
 
 private struct LibraryRow: View {
+    @Environment(\.tomaType) private var type
     let item: SessionItem
     @Binding var model: Model
     let sidebar: Bool
@@ -258,7 +262,7 @@ private struct LibraryRow: View {
                 if item.archived || (item.pinned && (showSummary || sidebar)) {
                     Image(systemName: item.archived ? "archivebox" : "pin.fill")
                         .imageScale(.small)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(type.secondary)
                 }
                 Text(verbatim: item.name)
                     .fontWeight(sidebar ? .regular : .medium)
@@ -277,10 +281,10 @@ private struct LibraryRow: View {
                         Text(verbatim: subtitle)
                     }
                 }
-                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                .font(type.subheadline.monospacedDigit()).foregroundStyle(type.secondary)
                 .lineLimit(2)
                 if showSummary, let latest = item.entries.first, let note = model.feedback[latest.id]?.summaryPreview {
-                    Text(verbatim: note).font(.subheadline).lineLimit(2)
+                    Text(verbatim: note).font(type.subheadline).lineLimit(2)
                 }
             }
         }
@@ -304,6 +308,8 @@ private struct LibraryRow: View {
             }
             SessionPlayButton(item: item, model: $model)
                 #if os(macOS)
+                .fixedSize()
+                .layoutPriority(1)
                 .opacity(sidebar && !hovering && !item.isActive(in: model) ? 0 : 1)
                 #endif
         }
@@ -331,6 +337,7 @@ private struct LibraryRow: View {
 /// The two groups have independent, local disclosure and length preferences.
 /// The visible prefix can be reordered without losing the rest of the pins.
 struct LibraryGroups: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     let items: [SessionItem]
     var sidebar = false
@@ -356,6 +363,10 @@ struct LibraryGroups: View {
                     groupRows(source, pins: pins, all: all)
                 } header: {
                     Text(title)
+                        #if os(macOS)
+                        .font(type.subheadline.weight(.semibold))
+                        .foregroundStyle(type.secondary)
+                        #endif
                 }
             } else {
                 Section {
@@ -390,8 +401,8 @@ struct LibraryGroups: View {
         }
         if source.count > 5 {
             Button(all.wrappedValue ? tr("显示更少", "Show less") : tr("显示更多", "Show more")) { all.wrappedValue.toggle() }
-                .foregroundStyle(.secondary)
-                .font(.subheadline)
+                .foregroundStyle(type.secondary)
+                .font(type.subheadline)
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(pins ? "togglePins" : "toggleRecents")
         }
@@ -406,6 +417,7 @@ struct LibraryGroups: View {
 }
 
 struct SessionBrowser: View {
+    @Environment(\.tomaType) private var type
     @Binding var model: Model
     var archived = false
     var focusSearch = false
@@ -457,6 +469,9 @@ struct SessionBrowser: View {
                         rows(source, summary: false)
                     } header: {
                         Text(tr("专注记录和个人总结仍保留在时间轴里。", "Your focus entries and reflections stay in the timeline."))
+                            #if os(macOS)
+                            .font(type.subheadline)
+                            #endif
                     }
                 }
             } else if !library.contains(where: { !$0.archived }) {

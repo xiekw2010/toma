@@ -66,16 +66,6 @@ extension Entry {
     }
 }
 
-extension Session {
-    /// Use precisely the same intervals that ending now would save, without
-    /// advancing the real timer or writing anything to disk.
-    fileprivate func reportingEntry(at date: Date) -> Entry? {
-        guard !idle else { return nil }
-        var snapshot = self
-        return snapshot.finish(at: date)
-    }
-}
-
 /// Deduplicate the parent Session within each requested period, including when
 /// another visit to a saved Session is still running.
 private struct SessionTotals {
@@ -146,5 +136,113 @@ struct FocusSeries {
 
     mutating func include(_ live: Session, at date: Date) {
         if let visit = live.reportingEntry(at: date) { include(visit) }
+    }
+}
+
+/// Clip and sort saved visits once, then update just the open visit on each tick.
+struct TimelineDay {
+    private let day: Date
+    private let calendar: Calendar
+    private let saved: [DaySession]
+    private let active: SessionItem?
+    private let live: Session?
+
+    init(model: Model, day: Date, calendar: Calendar) {
+        self.day = day
+        self.calendar = calendar
+        let items = model.library
+        active = items.first { $0.activeID == model.live.id }
+        live = active?.currentVisit(model.live)
+        saved = items.compactMap { item in
+            let parts = item.entries.compactMap { $0.portion(on: day, calendar: calendar) }
+            return DaySession(item: item, visits: parts)
+        }.sorted { $0.latest.date > $1.latest.date }
+    }
+
+    func rows(at now: Date) -> [DaySession] {
+        guard let active, let live,
+              let part = live.reportingEntry(at: now, includingEmpty: true)?.portion(on: day, calendar: calendar)
+        else { return saved }
+        var rows = saved
+        let prior = rows.firstIndex(where: { $0.id == active.id }).map { rows.remove(at: $0).visits } ?? []
+        if let row = DaySession(item: active, visits: [part] + prior) {
+            rows.insert(row, at: 0)
+        }
+        return rows
+    }
+}
+
+/// Only totals and time bars use the clipped pieces. A deletion or edit
+/// always targets the full, unsliced record retained by SessionItem.
+struct DaySession: Identifiable {
+    let item: SessionItem
+    let visits: [Entry]
+    let latest: Entry
+    var id: UUID { item.id }
+    var name: String { item.name }
+    var seconds: Int { visits.reduce(0) { $0 + $1.seconds } }
+    var completed: Int { visits.reduce(0) { $0 + $1.completed } }
+
+    init?(item: SessionItem, visits: [Entry]) {
+        guard let latest = visits.first else { return nil }
+        self.item = item
+        self.visits = visits
+        self.latest = latest
+    }
+}
+
+/// The calendar shows individual visits, including those in the adjoining
+/// days of the first and last week. Its day keys are local midnights.
+struct TimelineMonth {
+    let days: [Date]
+    let events: [Date: [Entry]]
+
+    init(model: Model, day: Date, calendar: Calendar, now: Date) {
+        guard let month = calendar.dateInterval(of: .month, for: day),
+              let first = calendar.dateInterval(of: .weekOfYear, for: month.start),
+              let last = calendar.dateInterval(of: .weekOfYear, for: month.end - 1) else {
+            days = []
+            events = [:]
+            return
+        }
+
+        var dates: [Date] = []
+        var cursor = first.start
+        while cursor < last.end, let interval = calendar.dateInterval(of: .day, for: cursor),
+              interval.end > cursor {
+            dates.append(interval.start)
+            cursor = interval.end
+        }
+        days = dates
+
+        var visits: [Date: [Entry]] = [:]
+        func include(_ entry: Entry) {
+            guard entry.date < last.end else { return }
+            let end = entry.end
+            guard end >= first.start else { return }
+            // Only visit the days touched by this entry. Include the end
+            // boundary in case a tomato was earned exactly at midnight.
+            var date = max(entry.date, first.start)
+            while date <= end, date < last.end,
+                  let interval = calendar.dateInterval(of: .day, for: date), interval.end > date {
+                if let part = entry.portion(in: interval) {
+                    visits[interval.start, default: []].append(part)
+                }
+                date = interval.end
+            }
+        }
+
+        var live = model.live.reportingEntry(at: now, includingEmpty: true)
+        for entry in model.entries {
+            if entry.id == live?.id { live = nil }
+            include(entry)
+        }
+        if let live { include(live) }
+        events = visits.mapValues { entries in
+            entries.sorted {
+                if $0.date != $1.date { return $0.date < $1.date }
+                return $0.id.uuidString < $1.id.uuidString
+            }
+        }
     }
 }

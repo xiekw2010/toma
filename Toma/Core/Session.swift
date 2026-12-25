@@ -288,31 +288,45 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
 
     mutating func finish(at date: Date = .now) -> Entry? {
         guard !idle else { return nil }
-        if inRound { closeRound(at: date) } else { settleWait(at: date) }
         defer { self = Session(target: target) }
-        guard settled.sum(.work) >= 1 else { return nil }
-        return Entry(id: id, name: name, date: origin, spans: settled, completed: completed, closed: anchor, parentID: parentID)
+        return reportingEntry(at: date)
     }
 
-    // Never move the anchor back if the wall clock is adjusted on another device.
-    private mutating func advance(to date: Date) -> TimeInterval {
-        let previous = anchor
-        anchor = max(previous, date)
-        return anchor.timeIntervalSince(previous)
+    /// Project the open interval without advancing the timer. The UI may show
+    /// a visit before its first second or while waiting to retry.
+    func reportingEntry(at date: Date, includingEmpty: Bool = false) -> Entry? {
+        guard !idle else { return nil }
+        var spans = settled + current
+        // Keep the open segment's identity stable between ticks.
+        if let span = openInterval(at: date, id: id) { spans.append(span) }
+        guard includingEmpty || spans.sum(.work) >= 1 else { return nil }
+        return Entry(id: id, name: name, date: origin, spans: spans,
+                     completed: roundProgress(at: date).total, closed: max(anchor, date), parentID: parentID)
+    }
+
+    private func openInterval(at date: Date, id: UUID) -> Span? {
+        let seconds = date.timeIntervalSince(anchor)
+        guard seconds > 0 else { return nil }
+        switch phase {
+        case .running, .paused:
+            return Span(phase == .running ? .work : .pause, seconds, id: id, round: round, goal: roundGoal)
+        case .resting, .retry:
+            return Span(resting ? .rest : .pause, seconds, id: id, round: round, goal: resting ? goal : nil)
+        case .idle:
+            return nil
+        }
     }
 
     private mutating func settleWait(at date: Date) {
-        let seconds = advance(to: date)
-        if seconds > 0 {
-            settled.append(Span(resting ? .rest : .pause, seconds, round: round, goal: resting ? goal : nil))
-        }
+        guard let span = openInterval(at: date, id: UUID()) else { return }
+        settled.append(span)
+        anchor = date
     }
 
     private mutating func closeInterval(at date: Date) {
-        let seconds = advance(to: date)
-        if seconds > 0 {
-            current.append(Span(phase == .running ? .work : .pause, seconds, round: round, goal: roundGoal))
-        }
+        guard let span = openInterval(at: date, id: UUID()) else { return }
+        current.append(span)
+        anchor = date
     }
 
     private mutating func closeRound(at date: Date) {

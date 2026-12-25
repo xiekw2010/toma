@@ -24,6 +24,7 @@ private enum Period: CaseIterable {
 private typealias Bucket = FocusSeries.Bucket
 
 struct Statistics: View {
+    @Environment(\.tomaType) private var type
     let entries: [Entry]
     let live: Session
     @State private var period: Period = .week
@@ -90,11 +91,23 @@ struct Statistics: View {
             .accessibilityLabel(point.date.formatted(dateFormat.locale(AppLanguage.current.locale)))
             .accessibilityValue(duration(point.seconds))
         }
-        .chartYAxis { AxisMarks(position: .trailing) }
+        .chartYAxis {
+            #if os(macOS)
+            AxisMarks(position: .trailing) {
+                AxisGridLine()
+                AxisValueLabel().font(type.caption).foregroundStyle(type.secondary)
+            }
+            #else
+            AxisMarks(position: .trailing)
+            #endif
+        }
         .chartXAxis {
             AxisMarks(values: days.map(String.init)) { value in
                 if let key = value.as(String.self), let i = Int(key), bins.indices.contains(i) {
                     AxisValueLabel { Text(tick(bins[i].date)) }
+                        #if os(macOS)
+                        .font(type.caption).foregroundStyle(type.secondary)
+                        #endif
                 }
             }
         }
@@ -114,9 +127,9 @@ struct Statistics: View {
 
     private func metric(_ label: String, icon: String, value: String) -> some View {
         HStack(spacing: 8) {
-            Label(label, systemImage: icon).foregroundStyle(.secondary)
+            Label(label, systemImage: icon).foregroundStyle(type.secondary)
             Spacer(minLength: 0)
-            Text(value).font(.headline.monospacedDigit()).multilineTextAlignment(.trailing)
+            Text(value).font(type.headline.monospacedDigit()).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }
@@ -162,7 +175,7 @@ struct Statistics: View {
                         selected = nil
                     }
                     Spacer()
-                    Text(rangeTitle(bins)).font(.headline).multilineTextAlignment(.center)
+                    Text(rangeTitle(bins)).font(type.headline).multilineTextAlignment(.center)
                     Spacer()
                     Button(tr("下一个周期", "Next Period"), systemImage: "chevron.right") {
                         offset += 1
@@ -173,7 +186,7 @@ struct Statistics: View {
                 .buttonStyle(.glass).labelStyle(.iconOnly)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(tr("有效专注", "Focus time")).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(tr("有效专注", "Focus time")).font(type.subheadline.weight(.medium)).foregroundStyle(type.secondary)
                         if let focus {
                             Text(
                                 focus.date,
@@ -192,7 +205,7 @@ struct Statistics: View {
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(tr("分钟", "Minutes")).font(.caption).foregroundStyle(.secondary)
+                        Text(tr("分钟", "Minutes")).font(type.caption).foregroundStyle(type.secondary)
                         chart(bins)
                     }
                     Divider()

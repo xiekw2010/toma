@@ -25,6 +25,7 @@ struct FeedbackWindow: View {
 /// Only the view that receives a local finish opens this editor. History can
 /// also open it directly, without giving an unrated entry a default mood.
 struct FeedbackEditor: View {
+    @Environment(\.tomaType) private var type
     let entryID: UUID
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -68,7 +69,7 @@ struct FeedbackEditor: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(tr("这次专注得怎么样？", "How focused were you?"))
-                            .font(.title2.bold())
+                            .font(type.title2.bold())
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .accessibilityAddTraits(.isHeader)
@@ -84,11 +85,11 @@ struct FeedbackEditor: View {
                         Divider()
                         VStack(alignment: .leading, spacing: 5) {
                             Text(verbatim: entry.name)
-                                .font(.headline)
+                                .font(type.headline)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(focusSummary(entry))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(type.subheadline)
+                                .foregroundStyle(type.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         TextField(tr("本次目标（选填）", "Your goal (optional)"), text: goal)
@@ -98,7 +99,7 @@ struct FeedbackEditor: View {
                             .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
                         editor
                         if let warning = store.model.storageWarning {
-                            Text(warning).font(.caption).foregroundStyle(.secondary)
+                            Text(warning).font(type.caption).foregroundStyle(type.secondary)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -117,6 +118,10 @@ struct FeedbackEditor: View {
         #if os(macOS)
         .frame(width: 442, height: 524)
         .background(.regularMaterial)
+        #if TOMA_DIRECT
+        .onAppear { DirectUpdates.shared.reflecting(entryID, visible: true) }
+        .onDisappear { DirectUpdates.shared.reflecting(entryID, visible: false) }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             store.flushFeedback()
         }
@@ -153,10 +158,12 @@ struct FeedbackEditor: View {
                 } icon: {
                     Image(systemName: "checkmark.circle").foregroundStyle(.green)
                 }
-                .foregroundStyle(.secondary)
-                .font(.subheadline)
+                .foregroundStyle(type.secondary)
+                .font(type.subheadline)
                 .lineLimit(1)
+                #if os(iOS)
                 .minimumScaleFactor(0.75)
+                #endif
                 .padding(.horizontal, 80)
                 .allowsHitTesting(false)
             }
@@ -170,7 +177,7 @@ struct FeedbackEditor: View {
     private var editor: some View {
         TextEditor(text: note)
             .focused($noteFocused)
-            .font(.body)
+            .font(type.body)
             .scrollContentBackground(.hidden)
             .accessibilityLabel(tr("专注回顾", "Reflection"))
             .accessibilityHint(notePrompt)
@@ -179,8 +186,8 @@ struct FeedbackEditor: View {
                 // An IME can display marked text before it updates the binding.
                 if !noteFocused && feedback.note.isEmpty {
                     Text(notePrompt)
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .font(type.body)
+                        .foregroundStyle(type.secondary)
                         .padding(.horizontal, 5)
                         #if os(macOS)
                         .padding(.leading, 2)
@@ -222,6 +229,7 @@ private struct FeedbackPresentation: ViewModifier {
 #endif
 
 private struct MoodOption: View {
+    @Environment(\.tomaType) private var type
     let mood: FocusMood
     let selected: Bool
     let choose: () -> Void
@@ -239,8 +247,11 @@ private struct MoodOption: View {
                     .aspectRatio(1, contentMode: .fit)
                     .frame(maxWidth: 112)
                 Text(mood.title)
-                    .font(.body.weight(.semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .font(type.body.weight(.semibold))
+                    .lineLimit(1)
+                    #if os(iOS)
+                    .minimumScaleFactor(0.75)
+                    #endif
                     .foregroundStyle(selected ? (scheme == .dark ? Color.tomato : .tomatoInk) : Color.secondary)
             }
             .padding(.horizontal, 5)

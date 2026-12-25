@@ -1,0 +1,3 @@
+官网 Mac 版现已支持检查更新。默认每天自动检查，下载完成后在退出 Toma 时安装。专注、休息或写回顾时不会弹出更新提醒。可在「设置 → 软件更新」中调整。
+
+The direct Mac version now checks for updates daily and installs downloaded updates when you quit. Reminders wait until you finish your timer and reflection. Change your preferences in Settings → Software Update.

@@ -12,7 +12,12 @@ struct TomaApp: App {
     init() {
         // A watch message can wake iOS before it creates a window. Install
         // the session delegate now instead of deferring Store to the first view.
+        #if TOMA_REHEARSAL
+        let initialStore = Store(disk: DiskStore(url: URL.applicationSupportDirectory
+            .appendingPathComponent("upgrade-fixture.plist")))
+        #else
         let initialStore = Store()
+        #endif
         _store = StateObject(wrappedValue: initialStore)
         #if os(macOS)
         // The timer and the single feedback editor have different window roles.
@@ -44,7 +49,13 @@ struct TomaApp: App {
 
     private var content: some View {
         Home(model: store.binding)
+            #if os(macOS) && TOMA_DIRECT
+            .safeAreaInset(edge: .bottom, spacing: 0) { UpdateNotice() }
+            #endif
             .environmentObject(store)
+            #if os(macOS)
+            .modifier(MacTextSizing())
+            #endif
             .environment(\.locale, AppLanguage.current.locale)
             .onReceive(NotificationCenter.default.publisher(for: .CKAccountChanged)) { _ in
                 store.accountChanged()
@@ -67,9 +78,20 @@ struct TomaApp: App {
             .onChange(of: phase, initial: true) {
                 // The timer remains in the menu bar after the last window closes.
                 store.setForeground(true)
+                #if os(macOS) && TOMA_DIRECT
+                DirectUpdates.shared.start(store: store)
+                #endif
             }
+            #if os(macOS) && TOMA_DIRECT
+            .commands {
+                CommandGroup(after: .appInfo) {
+                    CheckForUpdatesButton()
+                }
+            }
+            #endif
         Window(tr("专注回顾", "Reflection"), id: "feedback") {
             FeedbackWindow(store: store)
+                .modifier(MacTextSizing())
                 .environment(\.locale, AppLanguage.current.locale)
         }
         .windowStyle(.hiddenTitleBar)
