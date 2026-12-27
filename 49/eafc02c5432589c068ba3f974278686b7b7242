@@ -1,0 +1,59 @@
+LiveActivity/TomaLiveActivity.swift
+  s_d761485f115dd3::t_3f28eb569882c5 20
+README.md
+  s_d761485f115dd3::t_d43fd93207f957 21-23,84-85
+Tests/ArchiveTests.swift
+  s_d761485f115dd3::t_1dfe12e6e5232b 78-125
+Tests/LibraryTests.swift
+  s_d761485f115dd3::t_0b749d21b097f0 134-232
+Tests/ModelTests.swift
+  s_d761485f115dd3::t_622e489f667261 288,291-292,295
+Tests/RemindersTests.swift
+  s_d761485f115dd3::t_03e38cc078087c 314
+Tests/SessionTests.swift
+  s_d761485f115dd3::t_37961d2f67c246 105-106,130-131,133-135,139-141,144,151
+Tests/WatchCommandsTests.swift
+  s_d761485f115dd3::t_1859fa1706030d 124-170
+Toma/Core/Archive.swift
+  s_d761485f115dd3::t_001da664a831df 61,64-65,69-70,136,146-152,156,217,253,257-263
+Toma/Core/Library.swift
+  s_d761485f115dd3::t_4ce20422b8f976 17,58-64,88-95
+Toma/Core/Model.swift
+  s_d761485f115dd3::t_081db6bd2f141b 152-166,174-175,179,199-200
+Toma/Core/Session.swift
+  s_d761485f115dd3::t_5189f50de878fc 106-110,253,266
+Toma/Services/Reminders.swift
+  s_d761485f115dd3::t_40f58a8e07a418 50
+Toma/Services/Store.swift
+  s_d761485f115dd3::t_ce097ae37f1931 136,270,285,366
+Toma/Services/WatchCommands.swift
+  s_d761485f115dd3::t_8789a7f358078b 40,48
+Toma/UI/Focus.swift
+  s_d761485f115dd3::t_074e1641c06e73 192-193,196-204,212-250,253-254,256-257,263-266,268-269,272,277,279,520,620,622-635,701-707
+Toma/UI/Home.swift
+  s_d761485f115dd3::t_ed5c813d879642 219,519
+Toma/UI/Preferences.swift
+  s_d761485f115dd3::t_6d8c6f4e17e662 162,176-177
+Toma/UI/SessionLibrary.swift
+  s_d761485f115dd3::t_031913838e9ff6 12-17,64,94-104,213,247-260,271
+Toma/UI/Tray.swift
+  s_d761485f115dd3::t_8ff04025d16193 195,226
+UITests/TomaUITests.swift
+  s_d761485f115dd3::t_239c8ae2ba5229 193,196,539-564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "49eafc02c5432589c068ba3f974278686b7b7242",
+  "prompts": {},
+  "sessions": {
+    "s_d761485f115dd3": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "a95f4617-b29d-44c4-aba2-fb3be3588dc5",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
