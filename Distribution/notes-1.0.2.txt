@@ -1,0 +1,3 @@
+修复了倒计时跳秒时菜单栏选项难以选中、子菜单意外收起的问题。展开菜单时，倒计时和今日专注时长会继续更新。切换页面、展开专注记录和操作计时器时的动效更流畅，并支持系统的「减弱动态效果」设置。
+
+Fixed a menu bar issue that could interrupt selection or close a submenu when the timer ticked. The countdown and today’s focus time keep updating while the menu is open. Smoother transitions for navigation, focus history, and timer controls respect Reduce Motion.

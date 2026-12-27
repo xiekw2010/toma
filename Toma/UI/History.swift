@@ -68,61 +68,84 @@ private struct CalendarButtonStyle: ButtonStyle {
     }
 }
 
-private struct MonthGrid: View {
-    let month: TimelineMonth
-    @Binding var day: Date
+private struct CalendarGrid: View {
+    let days: [Date]
+    let month: TimelineMonth?
+    let day: Date
     let activeID: UUID
     let wide: Bool
+    let select: (Date) -> Void
     let open: (Entry, Date) -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @Environment(\.dynamicTypeSize) private var textSize
+    @Namespace private var selection
 
-    private var showTitles: Bool { wide && textSize <= .xLarge }
+    private var monthly: Bool { month != nil }
+    private var showTitles: Bool { monthly && wide && textSize <= .xLarge }
+
+    // The selected week has the same identity in both layouts. Other weeks
+    // can fold away while its seven buttons, including the selection, move.
+    private var weeks: [ArraySlice<Date>] {
+        stride(from: 0, to: days.count, by: 7).map { days[$0..<min($0 + 7, days.count)] }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(month.days.prefix(7), id: \.self) { date in
-                    Text(date, format: .dateTime.weekday(showTitles ? .abbreviated : .narrow))
+                ForEach(days.prefix(7).indices, id: \.self) { index in
+                    Text(days[index], format: .dateTime.weekday(showTitles ? .abbreviated : .narrow))
                         .font(type.caption.weight(.medium))
                         .foregroundStyle(type.secondary)
                         .padding(.leading, showTitles ? 7 : 0)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: showTitles ? .leading : .center)
                 }
             }
-            .padding(.bottom, 8)
-            ForEach(0..<(month.days.count / 7), id: \.self) { week in
-                Divider()
-                HStack(alignment: .top, spacing: 0) {
-                    ForEach(month.days[(week * 7)..<(week * 7 + 7)], id: \.self) { date in
-                        cell(date, visits: month.events[date] ?? [])
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+            .padding(.bottom, monthly ? 8 : 4)
+            ForEach(weeks, id: \.first) { week in
+                VStack(spacing: 0) {
+                    if monthly { Divider() }
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(week, id: \.self) { date in
+                            cell(date, visits: month?.events[date] ?? [])
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
+                        }
                     }
                 }
+                .transition(motion.reduced ? .identity : .asymmetric(
+                    insertion: .opacity.animation(motion.standard?.delay(0.06)),
+                    removal: .opacity.animation(motion.quick)))
             }
         }
         .buttonStyle(.plain)
+        .animation(motion.quick, value: calendar.startOfDay(for: day))
     }
 
     private func cell(_ date: Date, visits: [Entry]) -> some View {
         let selected = calendar.isDate(day, inSameDayAs: date)
         let isToday = calendar.isDateInToday(date)
-        let adjacent = !calendar.isDate(day, equalTo: date, toGranularity: .month)
+        let adjacent = monthly && !calendar.isDate(day, equalTo: date, toGranularity: .month)
         let name = date.formatted(.dateTime.year().month().day().weekday().locale(AppLanguage.current.locale))
         let limit = visits.count > 3 ? 2 : 3
         return VStack(alignment: .leading, spacing: 2) {
-            Button { day = date } label: {
+            Button { select(date) } label: {
                 VStack(spacing: 2) {
                     Text(verbatim: TimelineFormat.day(date, in: calendar))
                         .font(type.headline.monospacedDigit())
                         .foregroundStyle(selected ? Color.white : isToday ? Color.tomatoInk : Color.primary)
-                        .frame(minWidth: 30, minHeight: 28)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(minWidth: monthly ? 30 : 36, minHeight: monthly ? 28 : 36)
                         .background {
-                            if selected { RoundedRectangle(cornerRadius: 9).fill(Color.tomatoInk) }
-                            else if isToday { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.tomatoInk) }
+                            if selected {
+                                RoundedRectangle(cornerRadius: monthly ? 9 : 18).fill(Color.tomatoInk)
+                                    .matchedGeometryEffect(id: "selectedDay", in: selection)
+                            } else if isToday {
+                                RoundedRectangle(cornerRadius: 9).strokeBorder(Color.tomatoInk)
+                            }
                         }
-                    if !showTitles {
+                    if monthly && !showTitles {
                         HStack(spacing: 3) {
                             ForEach(visits.suffix(3)) { entry in
                                 Circle().fill(marker(entry)).frame(width: 5, height: 5)
@@ -136,8 +159,10 @@ private struct MonthGrid: View {
                 .contentShape(.rect)
             }
             .accessibilityLabel(name)
-            .accessibilityValue(tr("\(visits.count) 次专注", visits.count == 1 ? "1 entry" : "\(visits.count) entries"))
-            .accessibilityIdentifier(isToday ? "calendarToday" : "calendarDay-\(Int(date.timeIntervalSince1970))")
+            .accessibilityValue(monthly ? tr("\(visits.count) 次专注", visits.count == 1 ? "1 entry" : "\(visits.count) entries") : "")
+            .accessibilityIdentifier(monthly
+                ? (isToday ? "calendarToday" : "calendarDay-\(Int(date.timeIntervalSince1970))")
+                : "timelineWeekday-\(calendar.component(.weekday, from: date))")
             .accessibilityAddTraits(selected ? .isSelected : [])
             if showTitles {
                 ForEach(visits.prefix(limit)) { entry in
@@ -194,8 +219,12 @@ struct History: View {
     @EnvironmentObject private var commands: LibraryCommands
     @State private var day: Date = .now
     @Environment(\.calendar) private var calendar
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var weekSelection
+    @Environment(\.tomaMotion) private var motion
+    @State private var calendarPage = 0
+    @State private var advancing = true
+    #if os(iOS)
+    @Namespace private var entrySource
+    #endif
 
     private var week: [Date] {
         let start = calendar.dateInterval(of: .weekOfYear, for: day)?.start ?? calendar.startOfDay(for: day)
@@ -205,7 +234,7 @@ struct History: View {
     private var navigation: some View {
         let monthly = mode == .month
         return HStack(spacing: 0) {
-            Button(tr("今天", "Today")) { day = .now }
+            Button(tr("今天", "Today")) { selectDay(.now) }
                 .disabled(calendar.isDateInToday(day))
                 .padding(.trailing, 5)
             Button(monthly ? tr("上个月", "Previous Month") : tr("上一周", "Previous Week"),
@@ -226,15 +255,20 @@ struct History: View {
     @ViewBuilder private var dateLabel: some View {
         if mode == .month {
             Text(day, format: .dateTime.year().month(.wide)).font(type.title3.bold())
+                .contentTransition(motion.reduced ? .identity : .opacity)
+                .animation(motion.quick, value: calendar.dateInterval(of: .month, for: day)?.start)
                 .accessibilityIdentifier("timelineMonth")
+                .transition(.identity)
         } else {
-            DatePicker(tr("日期", "Date"), selection: $day, in: ...Date.now, displayedComponents: .date)
+            DatePicker(tr("日期", "Date"), selection: Binding(get: { day }, set: selectDay),
+                       in: ...Date.now, displayedComponents: .date)
                 .labelsHidden().datePickerStyle(.compact)
+                .transition(.identity)
         }
     }
 
     private var modePicker: some View {
-        Picker(tr("日历视图", "Calendar view"), selection: $mode) {
+        Picker(tr("日历视图", "Calendar view"), selection: $mode.animation(motion.standard)) {
             Text(tr("周", "Week")).tag(CalendarMode.week)
             Text(tr("月", "Month")).tag(CalendarMode.month)
         }
@@ -262,70 +296,43 @@ struct History: View {
         }
     }
 
-    @ViewBuilder private func dayPicker(month: TimelineMonth?, wide: Bool) -> some View {
-        if let month {
-            MonthGrid(month: month, day: $day, activeID: model.live.id, wide: wide) { entry, date in
+    private func dayPicker(month: TimelineMonth?, wide: Bool) -> some View {
+        // Paging replaces only the grid. Changing scope keeps the same grid
+        // and selected week so the month and week never overlap as two pages.
+        ZStack(alignment: .top) {
+            CalendarGrid(days: month?.days ?? week, month: month, day: day,
+                         activeID: model.live.id, wide: wide, select: selectDay) { entry, date in
                 day = date
                 selectedVisit = entry.id
                 selected = entry.sessionID
             }
-        } else {
-            weekStrip
+            .id(calendarPage)
+            .transition(motion.reduced ? .identity : .push(from: advancing ? .trailing : .leading))
         }
-    }
-
-    private var weekStrip: some View {
-        HStack(spacing: 0) {
-            ForEach(week, id: \.self) { date in
-                let selected = calendar.isDate(date, inSameDayAs: day)
-                Button { day = date } label: {
-                    VStack(spacing: 4) {
-                        Text(date, format: .dateTime.weekday(.narrow))
-                            .font(type.caption)
-                            .foregroundStyle(.primary)
-                        Text(verbatim: TimelineFormat.day(date, in: calendar))
-                            .font(type.headline.monospacedDigit())
-                            .foregroundStyle(selected ? Color.white : Color.primary)
-                            .frame(maxWidth: 36, minHeight: 36)
-                            .background {
-                                if selected {
-                                    Circle().fill(Color.tomatoInk)
-                                        .matchedGeometryEffect(id: week.first ?? date, in: weekSelection)
-                                }
-                            }
-                    }
-                    .lineLimit(1)
-                    #if os(iOS)
-                    .minimumScaleFactor(0.75)
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    #endif
-                    .frame(maxWidth: .infinity)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .disabled(date > .now)
-                .accessibilityLabel(date.formatted(.dateTime.month().day().weekday().locale(AppLanguage.current.locale)))
-                .accessibilityIdentifier("timelineWeekday-\(calendar.component(.weekday, from: date))")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: calendar.component(.weekday, from: day))
+        .clipped()
     }
 
     var body: some View {
         #if os(macOS)
         // Swap the split view's detail in place on Mac. Pushing a second
         // AppKit-backed List over the date picker caused a layout loop.
-        if let selected, model.library.contains(where: { $0.id == selected }) {
-            SessionDetail(id: selected, model: $model, embedded: true, fromDay: day, fromVisit: selectedVisit) {
-                self.selected = nil
+        DetailSwap(selection: selected, forward: selected != nil) {
+            if let selected, model.library.contains(where: { $0.id == selected }) {
+                SessionDetail(id: selected, model: $model, embedded: true, fromDay: day, fromVisit: selectedVisit) {
+                    self.selected = nil
+                }
+            } else {
+                timeline.onAppear { selected = nil }
             }
-        } else {
-            timeline.onAppear { selected = nil }
         }
         #else
         timeline.navigationDestination(item: $selected) { id in
-            SessionDetail(id: id, model: $model, fromDay: day, fromVisit: selectedVisit)
+            let detail = SessionDetail(id: id, model: $model, fromDay: day, fromVisit: selectedVisit)
+            if selectedVisit == nil && !motion.reduced {
+                detail.navigationTransition(.zoom(sourceID: id, in: entrySource))
+            } else {
+                detail
+            }
         }
         #endif
     }
@@ -393,6 +400,9 @@ struct History: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("historyEntry")
+                        #if os(iOS)
+                        .matchedTransitionSource(id: entry.id, in: entrySource)
+                        #endif
                         SessionPlayButton(item: entry.item, model: $model)
                     }
                     .contextMenu { SessionMenu(item: entry.item, model: $model) }
@@ -433,9 +443,21 @@ struct History: View {
         }
     }
 
+    private func selectDay(_ date: Date) {
+        let period: Calendar.Component = mode == .month ? .month : .weekOfYear
+        let paging = !calendar.isDate(day, equalTo: date, toGranularity: period)
+        withAnimation(paging ? motion.standard : motion.quick) {
+            if paging {
+                advancing = date > day
+                calendarPage += 1
+            }
+            day = date
+        }
+    }
+
     private func advance(_ step: Int) {
         let unit: Calendar.Component = mode == .month ? .month : .weekOfYear
-        day = min(.now, calendar.date(byAdding: unit, value: step, to: day) ?? day)
+        selectDay(min(.now, calendar.date(byAdding: unit, value: step, to: day) ?? day))
     }
 }
 
@@ -559,6 +581,7 @@ private struct Segment: Identifiable {
 
 struct SessionDetail: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     let id: UUID
     @Binding var model: Model
     var embedded = false
@@ -609,6 +632,8 @@ struct SessionDetail: View {
             Button(item.pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Pin"), systemImage: item.pinned ? "pin.fill" : "pin") {
                 store.setPinned(id, !item.pinned)
             }
+            .contentTransition(motion.reduced ? .identity : .symbolEffect(.replace))
+            .animation(motion.quick, value: item.pinned)
             .help(item.pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Pin"))
             .accessibilityIdentifier("library-pin")
             .accessibilityValue(item.pinned ? tr("已置顶", "Pinned") : tr("未置顶", "Not pinned"))
@@ -711,9 +736,13 @@ struct SessionDetail: View {
                     $0.portion(on: fromDay, calendar: calendar) != nil
                 }
                 guard let target else { return }
-                expanded.insert(target.id)
+                // Deep links should lay out the target at its final height before scrolling.
+                var initial = Transaction()
+                initial.disablesAnimations = true
+                withTransaction(initial) { _ = expanded.insert(target.id) }
                 if target.id != (current?.id ?? item.entries.first?.id) {
                     await Task.yield()
+                    guard !Task.isCancelled, expanded.contains(target.id) else { return }
                     proxy.scrollTo(target.id, anchor: .top)
                 }
             }
@@ -773,6 +802,16 @@ struct SessionDetail: View {
     }
 }
 
+/// Reveal the full-size text from its leading edge as the cell grows. A
+/// transform of the text itself would distort the glyphs on long entries.
+private struct VisitReveal: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.mask(alignment: .top) {
+            Rectangle().scaleEffect(x: 1, y: phase.isIdentity ? 1 : 0, anchor: .top)
+        }
+    }
+}
+
 private struct VisitRow: View {
     @Environment(\.tomaType) private var type
     let item: SessionItem
@@ -782,7 +821,7 @@ private struct VisitRow: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var commands: LibraryCommands
     @Environment(\.calendar) private var calendar
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tomaMotion) private var motion
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #else
@@ -802,18 +841,20 @@ private struct VisitRow: View {
         return goal.isEmpty ? tr("专注记录", "Focus entry") : goal
     }
 
+    private func toggleDetails() {
+        // Let the list move following rows with the disclosure, without
+        // scrolling the tapped header or collapsing an earlier entry.
+        var change = Transaction(animation: motion.standard)
+        change.scrollContentOffsetAdjustmentBehavior = .disabled
+        withTransaction(change) {
+            if isExpanded { expanded.remove(entry.id) }
+            else { expanded.insert(entry.id) }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                // Keep the preceding rows at their current heights and avoid
-                // animating the entire List when a single detail changes.
-                var change = Transaction()
-                change.scrollContentOffsetAdjustmentBehavior = .disabled
-                withTransaction(change) {
-                    if isExpanded { expanded.remove(entry.id) }
-                    else { expanded.insert(entry.id) }
-                }
-            } label: {
+            Button(action: toggleDetails) {
                 HStack(alignment: .top, spacing: 9) {
                     if let mood = feedback.mood {
                         MoodFace(mood: mood).frame(width: 36, height: 36)
@@ -823,7 +864,7 @@ private struct VisitRow: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text(verbatim: status ?? goal).font(type.headline)
                                 .foregroundStyle(status == nil ? Color.primary : Color.accentColor)
-                                .lineLimit(isExpanded ? nil : 2)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 2)
                             Text(duration(entry.seconds)).font(type.row.weight(.semibold))
                                 .monospacedDigit().layoutPriority(1)
@@ -842,17 +883,12 @@ private struct VisitRow: View {
                             }
                         }
                         .font(type.subheadline).foregroundStyle(type.secondary)
-                        if !isExpanded, let preview = feedback.summaryPreview {
-                            Text(verbatim: preview).font(type.callout).foregroundStyle(type.secondary)
-                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        }
                         TimeStrip(spans: entry.spans).frame(maxWidth: 164).frame(height: 4)
                             .padding(.top, 3)
                     }
                     Image(systemName: "chevron.right")
                         .font(type.caption.weight(.medium)).foregroundStyle(type.secondary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0)).padding(.top, 4)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isExpanded)
                 }
                 .padding(.vertical, 4)
                 .multilineTextAlignment(.leading)
@@ -862,31 +898,52 @@ private struct VisitRow: View {
             .accessibilityIdentifier(status == nil ? "visitRow" : "liveVisitRow")
             .accessibilityHint(isExpanded ? tr("收起明细", "Hide details") : tr("展开明细", "Show details"))
             if isExpanded {
-                if status == nil { reflection }
-                Divider()
-                ForEach(segments) { segment in
-                    segmentRow(segment)
+                details
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(VisitReveal())
+            } else if let preview = feedback.summaryPreview {
+                // Exchange the preview and details below the stable disclosure button.
+                Button(action: toggleDetails) {
+                    Text(verbatim: preview).font(type.callout).foregroundStyle(type.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, feedback.mood == nil ? 0 : 45)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
                 }
-                HStack {
-                    let time = duration(Int(entry.spans.sum()))
-                    Text(tr("总经过时间 \(time)", "Elapsed time \(time)"))
-                        .foregroundStyle(type.secondary)
-                    Spacer()
-                    if status == nil {
-                        Button(tr("删除这次专注", "Delete Focus Entry"), systemImage: "trash", role: .destructive) {
-                            commands.prompt = .deleteVisit(item, entry)
-                        }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(tr("删除这次专注", "Delete Focus Entry"))
-                        .accessibilityIdentifier("deleteVisit")
-                    }
-                }
-                .font(type.subheadline)
+                .buttonStyle(.plain)
+                .accessibilityHint(tr("展开明细", "Show details"))
+                .transition(motion.reduced ? .identity : .opacity)
             }
         }
         .padding(.vertical, 10)
         #if os(iOS)
         .sheet(isPresented: $reviewing) { FeedbackEditor(entryID: entry.id) }
         #endif
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if status == nil { reflection }
+            Divider()
+            ForEach(segments) { segment in
+                segmentRow(segment)
+            }
+            HStack {
+                let time = duration(Int(entry.spans.sum()))
+                Text(tr("总经过时间 \(time)", "Elapsed time \(time)"))
+                    .foregroundStyle(type.secondary)
+                Spacer()
+                if status == nil {
+                    Button(tr("删除这次专注", "Delete Focus Entry"), systemImage: "trash", role: .destructive) {
+                        commands.prompt = .deleteVisit(item, entry)
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help(tr("删除这次专注", "Delete Focus Entry"))
+                    .accessibilityIdentifier("deleteVisit")
+                }
+            }
+            .font(type.subheadline)
+        }
     }
 
     @ViewBuilder private var reflection: some View {

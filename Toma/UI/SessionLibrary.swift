@@ -154,10 +154,20 @@ extension SessionItem {
 
 struct SessionPlayButton: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
+    @Environment(\.colorScheme) private var scheme
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
     let item: SessionItem
     @Binding var model: Model
     var prominent = false
     @EnvironmentObject private var commands: LibraryCommands
+
+    private var timerColor: Color {
+        if model.live.resting { return scheme == .dark ? .mint : .tea }
+        return scheme == .dark ? .tomato : .tomatoInk
+    }
 
     var body: some View {
         let active = item.isActive(in: model)
@@ -184,8 +194,11 @@ struct SessionPlayButton: View {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: model.live.timer(context.date))
                                 .font(type.subheadline.monospacedDigit().weight(.medium))
-                                .lineLimit(1).foregroundStyle(.tint)
+                                .lineLimit(1)
+                                .transaction { $0.animation = nil }
                         }
+                        .foregroundStyle(timerColor)
+                        .animation(motion.standard, value: model.live.resting)
                     } else {
                         Image(systemName: "play.fill")
                             .font(type.caption.bold()).foregroundStyle(.tint)
@@ -194,7 +207,14 @@ struct SessionPlayButton: View {
                             #else
                             .frame(width: 24, height: 24)
                             #endif
+                            #if os(macOS)
+                            .background(Color.tomato.opacity(hovering ? 0.21 : 0.12), in: .circle)
+                            .scaleEffect(hovering && !motion.reduced ? 1.06 : 1)
+                            .animation(motion.quick, value: hovering)
+                            .onHover { hovering = $0 }
+                            #else
                             .background(Color.tomato.opacity(0.12), in: .circle)
+                            #endif
                     }
                 }
                 .buttonStyle(.plain)
@@ -239,6 +259,7 @@ struct SessionMenu: View {
 
 private struct LibraryRow: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     let item: SessionItem
     @Binding var model: Model
     let sidebar: Bool
@@ -246,7 +267,10 @@ private struct LibraryRow: View {
     let open: (LibraryRoute) -> Void
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var commands: LibraryCommands
+    #if os(macOS)
     @State private var hovering = false
+    private var hidePlay: Bool { sidebar && !hovering && !item.isActive(in: model) }
+    #endif
 
     private var subtitle: String {
         let day = item.lastUsed
@@ -310,12 +334,16 @@ private struct LibraryRow: View {
                 #if os(macOS)
                 .fixedSize()
                 .layoutPriority(1)
-                .opacity(sidebar && !hovering && !item.isActive(in: model) ? 0 : 1)
+                .opacity(hidePlay ? 0 : 1)
+                .offset(x: hidePlay && !motion.reduced ? 5 : 0)
+                .animation(motion.quick, value: hovering)
                 #endif
         }
         .padding(.vertical, sidebar ? 1 : 6)
         .contentShape(.rect)
+        #if os(macOS)
         .onHover { hovering = $0 }
+        #endif
         .contextMenu { SessionMenu(item: item, model: $model) }
         #if os(iOS)
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -338,6 +366,7 @@ private struct LibraryRow: View {
 /// The visible prefix can be reordered without losing the rest of the pins.
 struct LibraryGroups: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @Binding var model: Model
     let items: [SessionItem]
     var sidebar = false
@@ -372,7 +401,7 @@ struct LibraryGroups: View {
                 Section {
                     if expanded.wrappedValue { groupRows(source, pins: pins, all: all) }
                 } header: {
-                    Button { expanded.wrappedValue.toggle() } label: {
+                    Button { withAnimation(motion.standard) { expanded.wrappedValue.toggle() } } label: {
                         HStack(spacing: 5) {
                             Text(title)
                             Image(systemName: "chevron.right").imageScale(.small)
@@ -400,11 +429,13 @@ struct LibraryGroups: View {
             rows(shown)
         }
         if source.count > 5 {
-            Button(all.wrappedValue ? tr("显示更少", "Show less") : tr("显示更多", "Show more")) { all.wrappedValue.toggle() }
-                .foregroundStyle(type.secondary)
-                .font(type.subheadline)
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(pins ? "togglePins" : "toggleRecents")
+            Button(all.wrappedValue ? tr("显示更少", "Show less") : tr("显示更多", "Show more")) {
+                withAnimation(motion.standard) { all.wrappedValue.toggle() }
+            }
+            .foregroundStyle(type.secondary)
+            .font(type.subheadline)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(pins ? "togglePins" : "toggleRecents")
         }
     }
 
@@ -418,6 +449,7 @@ struct LibraryGroups: View {
 
 struct SessionBrowser: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @Binding var model: Model
     var archived = false
     var focusSearch = false
@@ -427,10 +459,12 @@ struct SessionBrowser: View {
 
     var body: some View {
         #if os(macOS)
-        if case .item(let id) = route, model.library.contains(where: { $0.id == id }) {
-            SessionDetail(id: id, model: $model, embedded: true) { route = nil }
-        } else {
-            browser.onAppear { route = nil }
+        DetailSwap(selection: route, forward: route != nil) {
+            if case .item(let id) = route, model.library.contains(where: { $0.id == id }) {
+                SessionDetail(id: id, model: $model, embedded: true) { route = nil }
+            } else {
+                browser.onAppear { route = nil }
+            }
         }
         #else
         browser.navigationDestination(item: $route) { route in
@@ -485,6 +519,7 @@ struct SessionBrowser: View {
             }
         }
         .accessibilityIdentifier("library")
+        .animation(motion.standard, value: model.organization)
         .navigationTitle(archived ? tr("已归档", "Archived") : Page.sessions.title)
         .searchable(text: $query, prompt: Text(tr("搜索名称、目标或总结", "Name, goal or reflection")))
         .searchFocused($searching)

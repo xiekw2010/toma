@@ -12,6 +12,7 @@ struct WatchHome: View {
     @ObservedObject var link: WatchLink
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     @State private var creating = false
     @AppStorage("watchPinsExpanded") private var showPinned = true
@@ -20,9 +21,14 @@ struct WatchHome: View {
     @State private var lastAlert: Date?
     @State private var connecting = true
 
+    private var motion: Animation? {
+        guard phase == .active, !dimmed, !reduceMotion else { return nil }
+        return .smooth(duration: 0.16)
+    }
+
     var body: some View {
         GeometryReader { bounds in
-            Group {
+            ZStack {
                 if let state = link.snapshot, state.phase != .idle {
                     active(state)
                 } else if let state = link.snapshot, link.connected {
@@ -44,7 +50,7 @@ struct WatchHome: View {
                         Image("Tomato").resizable().scaledToFit()
                             .frame(width: 15, height: 15).accessibilityHidden(true)
                     }
-                    Text(heading)
+                    Text(heading).contentTransition(.opacity)
                 }
                 .font(.system(.footnote, weight: .semibold))
                 .lineLimit(1).minimumScaleFactor(0.65)
@@ -54,6 +60,9 @@ struct WatchHome: View {
                 .frame(height: bounds.safeAreaInsets.top, alignment: .bottom)
                 .offset(y: -bounds.safeAreaInsets.top - bounds.size.width * 0.09 - 1)
             }
+            // Wait for the phone's confirmed phase, independent of retries,
+            // incoming snapshot revisions and the watch's own clock.
+            .animation(motion, value: link.snapshot?.phase)
         }
         .onChange(of: link.snapshot?.revision) {
             ending = nil
@@ -150,6 +159,9 @@ struct WatchHome: View {
                 shortcutGroup(tr("已置顶", "Pinned"), rows: rows.filter(\.pinned), showing: $showPinned, revision: state.revision)
                 shortcutGroup(tr("最近", "Recent"), rows: rows.filter { !$0.pinned }, showing: $showRecent, revision: state.revision)
             }
+            .animation(motion, value: showPinned)
+            .animation(motion, value: showRecent)
+            .animation(motion, value: link.additional.count)
             .disabled(link.busy)
             .padding(.horizontal, 3)
         }
@@ -164,8 +176,10 @@ struct WatchHome: View {
             } label: {
                 HStack {
                     Text(title)
-                    Image(systemName: showing.wrappedValue ? "chevron.down" : "chevron.right")
+                    Image(systemName: "chevron.right")
                         .imageScale(.small)
+                        .rotationEffect(.degrees(showing.wrappedValue ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
                 .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                 .padding(.leading, 12).padding(.top, 5)
@@ -249,6 +263,7 @@ struct WatchHome: View {
             TimelineView(.periodic(from: .now, by: tick)) { context in
                 WatchDial(state: state, date: context.date, coarse: dimmed || context.cadence > .seconds)
             }
+            .transaction { $0.animation = nil }
             if link.connected {
                 controls(state)
                     .disabled(link.busy)

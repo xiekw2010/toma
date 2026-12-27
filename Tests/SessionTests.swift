@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 #if os(macOS)
 import AppKit
+import SwiftUI
 #endif
 @testable import Toma
 
@@ -48,6 +49,112 @@ final class SessionTests: XCTestCase {
     }
 
     #if os(macOS)
+    @MainActor
+    func testTrayTicksDuringTrackingWithoutReplacingMenuItems() throws {
+        let url = URL.temporaryDirectory.appendingPathComponent("tray-\(UUID()).plist")
+        let store = Store(disk: DiskStore(url: url))
+        let button = NSButton(frame: .zero)
+        let tray = Tray(store: store, button: button, openWindow: EnvironmentValues().openWindow)
+        var model = store.model
+        model.draft = "小模型训练"
+        model.startSession()
+        store.replace(model)
+        let menu = tray.menu
+        tray.menuNeedsUpdate(menu)
+        tray.menuWillOpen(menu)
+        let row = try XCTUnwrap(menu.item(at: 0)?.view)
+        let label = try XCTUnwrap(row.subviews.first as? NSTextField)
+        let pause = try XCTUnwrap(menu.item(withTitle: "暂停计时"))
+        let discard = try XCTUnwrap(menu.item(withTitle: "放弃本轮")?.submenu)
+        let confirm = try XCTUnwrap(discard.item(at: 0))
+        let original = menu.items
+        let frame = row.frame
+        let initial = button.image?.accessibilityDescription
+        let deadline = Date(timeIntervalSinceNow: 2.5)
+        while initial == button.image?.accessibilityDescription, Date.now < deadline {
+            guard RunLoop.main.run(mode: .eventTracking, before: deadline) else { break }
+        }
+        XCTAssertNotEqual(button.image?.accessibilityDescription, initial)
+        for seconds in [9, 10, 59, 60, 1499, 1500, 5099, 5100] {
+            let date = model.live.origin.addingTimeInterval(Double(seconds))
+            tray.refresh(at: date)
+            XCTAssertEqual(button.image?.accessibilityDescription, "小模型训练  \(model.live.timer(date))")
+            XCTAssertEqual(label.stringValue, "今日专注  \(duration(model.todayTotals(at: date).seconds))")
+            XCTAssertEqual(row.frame, frame)
+            XCTAssertEqual(menu.items.map(ObjectIdentifier.init), original.map(ObjectIdentifier.init))
+            XCTAssertTrue(menu.item(at: 0)?.view === row)
+            XCTAssertTrue(menu.item(withTitle: "放弃本轮")?.submenu?.item(at: 0) === confirm)
+        }
+        tray.menuDidClose(menu)
+        XCTAssertTrue(pause.target === tray)
+        _ = tray.perform(try XCTUnwrap(pause.action), with: pause)
+        XCTAssertEqual(store.model.live.phase, .paused)
+        // An old submenu command must not affect the now-paused session.
+        _ = tray.perform(try XCTUnwrap(confirm.action), with: confirm)
+        XCTAssertEqual(store.model.live.phase, .paused)
+        tray.menuNeedsUpdate(menu)
+        let resume = try XCTUnwrap(menu.item(withTitle: "继续计时"))
+        _ = tray.perform(try XCTUnwrap(resume.action), with: resume)
+        XCTAssertEqual(store.model.live.phase, .running)
+    }
+
+    @MainActor
+    func testTrayUsesCurrentCommandsOnEachOpening() throws {
+        let url = URL.temporaryDirectory.appendingPathComponent("tray-\(UUID()).plist")
+        let store = Store(disk: DiskStore(url: url))
+        let tray = Tray(store: store, button: NSButton(frame: .zero), openWindow: EnvironmentValues().openWindow)
+        let menu = tray.menu
+        func choose(_ title: String, in group: NSMenu) throws {
+            let item = try XCTUnwrap(group.item(withTitle: title))
+            XCTAssertTrue(item.isEnabled)
+            _ = tray.perform(try XCTUnwrap(item.action), with: item)
+            tray.menuNeedsUpdate(menu)
+        }
+        tray.menuNeedsUpdate(menu)
+        XCTAssertNotNil(menu.item(withTitle: "新建专注"))
+        var model = store.model
+        model.showFeedback = false
+        model.draft = "写作"
+        model.startSession(at: .now.addingTimeInterval(-120))
+        store.replace(model)
+        tray.menuNeedsUpdate(menu)
+        try choose("增加 5 分钟", in: menu)
+        XCTAssertEqual(store.model.live.target, 30)
+        try choose("减少 5 分钟", in: menu)
+        XCTAssertEqual(store.model.live.target, 25)
+        try choose("休息", in: menu)
+        XCTAssertTrue(store.model.live.resting)
+        XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "增加 5 分钟")).isEnabled)
+        XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "放弃本轮")).isEnabled)
+        try choose("继续专注", in: menu)
+        let discard = try XCTUnwrap(menu.item(withTitle: "放弃本轮")?.submenu)
+        try choose("仅放弃本轮，保留事项", in: discard)
+        XCTAssertEqual(store.model.live.phase, .retry)
+        try choose("重新开始本轮", in: menu)
+        XCTAssertEqual(store.model.live.phase, .running)
+        try choose("结束专注", in: menu)
+        XCTAssertTrue(store.model.live.idle)
+        let recent = try XCTUnwrap(menu.item(withTitle: "最近专注")?.submenu)
+        try choose("写作", in: recent)
+        XCTAssertEqual(store.model.live.sessionID, model.live.sessionID)
+        XCTAssertEqual(store.model.live.phase, .running)
+    }
+
+    @MainActor
+    func testTrayKeepsItsWidthAcrossDigitsHoursAndOvertime() {
+        for minutes in [25, 60, 90] {
+            let session = Session(phase: .running, name: "小模型训练", origin: zero, target: minutes)
+            let width = TrayLabel.image(for: session, date: zero).size.width
+            let times: [TimeInterval] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 60, 1801, session.goal - 1,
+                                         session.goal, session.goal + 1, session.goal + 3599, session.goal + 3600]
+            for second in times {
+                let image = TrayLabel.image(for: session, date: at(second))
+                XCTAssertEqual(image.size.width, width, "\(minutes) minutes, \(second) seconds elapsed")
+                XCTAssertEqual(image.accessibilityDescription, "小模型训练  \(session.timer(at(second)))")
+            }
+        }
+    }
+
     @MainActor
     func testTrayDrawsProgressBeforeFirstQuarter() throws {
         let session = Session(phase: .running, name: "新规划", origin: zero)

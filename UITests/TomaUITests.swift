@@ -13,7 +13,16 @@ final class TomaUITests: XCTestCase {
         }
         #if os(macOS)
         let app = XCUIApplication()
-        if app.state != .runningForeground || !element.isHittable { app.activate() }
+        if app.state != .runningForeground { app.activate() }
+        // A full month can fill a short Mac window. Scroll the calendar's
+        // list only when the requested row is actually below its viewport.
+        if element.identifier == "historyEntry" {
+            let list = app.scrollViews.containing(.button, identifier: "historyEntry").firstMatch
+            if list.exists && element.frame.midY > list.frame.maxY {
+                list.scroll(byDeltaX: 0, deltaY: -list.frame.height)
+            }
+        }
+        if !element.isHittable { app.activate() }
         #endif
         guard element.isHittable || element.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
             XCTFail("Control obscured: \(element)")
@@ -27,9 +36,10 @@ final class TomaUITests: XCTestCase {
     }
 
     @MainActor
-    private func startSession(named name: String) -> XCUIApplication {
+    private func startSession(named name: String, animated: Bool = false, arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launchArguments = ["-TomaUITest", UUID().uuidString] + arguments
+        if animated { app.launchArguments.append("-TomaTestMotion") }
         #if os(iOS) && !targetEnvironment(simulator)
         // Allow a signed, isolated launch by devicectl if the physical
         // device isn't supported by Xcode's debugger launch service.
@@ -235,7 +245,7 @@ final class TomaUITests: XCTestCase {
     /// Full flow with a fresh, local-only store. No time manipulation or seeded entries.
     @MainActor
     func testFocusFromLaunchThroughReviewAndResume() async throws {
-        let app = startSession(named: "Read a book")
+        let app = startSession(named: "Read a book", animated: true)
         let pause = app.buttons["pauseResume"]
         try await Task.sleep(for: .seconds(2))
         press(pause)
@@ -274,10 +284,17 @@ final class TomaUITests: XCTestCase {
     @MainActor
     func testIdleTimelineOpensInMonthAndRespondsToNavigation() {
         let app = XCUIApplication()
-        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaTestMotion"]
         app.launch()
         openTimeline(in: app)
-        XCTAssertTrue(app.staticTexts["timelineMonth"].waitForExistence(timeout: 6))
+        let month = app.staticTexts["timelineMonth"]
+        XCTAssertTrue(month.waitForExistence(timeout: 6))
+        let title = month.value as? String
+        press(app.radioButtons["周"].firstMatch)
+        XCTAssertTrue(month.waitForNonExistence(timeout: 4))
+        press(app.radioButtons["月"].firstMatch)
+        XCTAssertTrue(month.waitForExistence(timeout: 4))
+        XCTAssertEqual(month.value as? String, title)
         let next = app.buttons["timelineNext"].firstMatch
         XCTAssertFalse(next.isEnabled)
         press(app.buttons["timelinePrevious"].firstMatch)
@@ -289,7 +306,7 @@ final class TomaUITests: XCTestCase {
 
     @MainActor
     func testMonthWeekAndLiveTimeline() {
-        let app = startSession(named: "Planning")
+        let app = startSession(named: "Planning", animated: true)
         openTimeline(in: app)
         let today = app.buttons["calendarToday"].firstMatch
         XCTAssertTrue(today.waitForExistence(timeout: 6))
@@ -316,6 +333,16 @@ final class TomaUITests: XCTestCase {
         XCTAssertTrue(today.waitForNonExistence(timeout: 4))
         press(picker.buttons["月"])
         XCTAssertTrue(today.waitForExistence(timeout: 4))
+        // Two taps within one transition must advance twice. The header
+        // remains interactive even while a new month is animating in.
+        app.buttons["timelinePrevious"].firstMatch.doubleTap()
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        press(next)
+        XCTAssertTrue(next.isEnabled)
+        press(next)
+        XCTAssertTrue(next.wait(for: \.isEnabled, toEqual: false, timeout: 4))
+        if jump.isEnabled { press(jump) }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         #endif
         let event = app.buttons["calendarVisit"].firstMatch
         press(event.exists ? event : row)
@@ -326,7 +353,7 @@ final class TomaUITests: XCTestCase {
 
     @MainActor
     func testPinAndResumeSingleSessionAfterRelaunch() async throws {
-        let app = startSession(named: "Research")
+        let app = startSession(named: "Research", animated: true)
         try await Task.sleep(for: .milliseconds(1100))
         finishAndOpenTimeline(in: app)
         let items = app.descendants(matching: .any)
@@ -476,7 +503,7 @@ final class TomaUITests: XCTestCase {
     @MainActor
     func testDurationChangesAndStatisticsAndSettings() {
         let app = XCUIApplication()
-        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaTestMotion"]
         app.launch()
         app.activate()
         let duration = app.buttons["changeDuration"]
@@ -573,9 +600,38 @@ final class TomaUITests: XCTestCase {
 
     #if os(macOS)
     @MainActor
+    func testDiscardSubmenuStaysOpenAcrossCountdownTicks() async throws {
+        let app = startSession(named: "T1", animated: true, arguments: ["-TomaTestTray"])
+        let tray = app.descendants(matching: .statusItem).matching(NSPredicate(
+            format: "title CONTAINS 'T1' OR label CONTAINS 'T1'"
+        )).firstMatch
+        XCTAssertTrue(tray.waitForExistence(timeout: 8))
+        let trigger = tray.isHittable ? tray : app.buttons["testTray"]
+        trigger.click()
+        let discard = app.menuItems["放弃本轮"]
+        XCTAssertTrue(discard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        discard.hover()
+        let confirm = app.menuItems["仅放弃本轮，保留事项"]
+        XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let initial = tray.title + tray.label
+        let statusFrame = tray.frame
+        let frame = discard.frame
+        let confirmFrame = confirm.frame
+        try await Task.sleep(for: .seconds(2.5))
+        XCTAssertNotEqual(tray.title + tray.label, initial, "Countdown should advance with a submenu open.")
+        XCTAssertEqual(tray.frame, statusFrame)
+        XCTAssertEqual(discard.frame, frame)
+        XCTAssertEqual(confirm.frame, confirmFrame)
+        XCTAssertTrue(confirm.isHittable, "The submenu closed without moving the pointer.")
+        confirm.click()
+        XCTAssertTrue(app.buttons["continueSession"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tray.title.contains("待继续") || tray.label.contains("待继续"))
+    }
+
+    @MainActor
     func testMenuBarCountdownAndSessionControls() async throws {
         let name = "Reading"
-        let app = startSession(named: name)
+        let app = startSession(named: name, animated: true, arguments: ["-TomaTestTray"])
         let tray = app.descendants(matching: .statusItem).matching(NSPredicate(
             format: "title CONTAINS %@ OR label CONTAINS %@", name, name
         )).firstMatch
@@ -598,30 +654,42 @@ final class TomaUITests: XCTestCase {
         let later = try XCTUnwrap(secondsRemaining())
         XCTAssertLessThan(later, initial)
 
-        // macOS can put an extra in overflow or on another display. Keep
-        // validating the live extra and menu availability in that case.
-        let visible = tray.isHittable
-        func perform(_ title: String, windowButton: String) {
-            if visible {
-                press(tray)
-                press(app.menuItems[title])
+        // Exercise a first-level item across several ticks. Even when the
+        // status item is in overflow, use the same native menu, not a shortcut.
+        func perform(_ title: String, ticking: Bool) async throws {
+            let trigger = tray.isHittable ? tray : app.buttons["testTray"]
+            trigger.click()
+            let action = app.menuItems[title]
+            XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            action.hover()
+            let shown = try XCTUnwrap(secondsRemaining())
+            let statusFrame = tray.frame
+            let itemFrame = action.frame
+            try await Task.sleep(for: .seconds(2.5))
+            let after = try XCTUnwrap(secondsRemaining())
+            if ticking {
+                XCTAssertLessThan(after, shown)
             } else {
-                let action = app.menuItems[title]
-                XCTAssertTrue(action.waitForExistence(timeout: 5))
-                XCTAssertTrue(action.isEnabled)
-                press(app.buttons[windowButton])
+                XCTAssertEqual(after, shown)
             }
+            XCTAssertEqual(tray.frame, statusFrame)
+            XCTAssertEqual(action.frame, itemFrame)
+            XCTAssertTrue(action.isHittable)
+            action.click()
         }
-        perform("暂停计时", windowButton: "pauseResume")
+        try await perform("暂停计时", ticking: true)
         XCTAssertTrue(app.staticTexts["已暂停"].waitForExistence(timeout: 5))
-        XCTAssertTrue(tray.title.contains("暂停"))
+        XCTAssertTrue((tray.title + tray.label).contains("暂停"))
         let paused = try XCTUnwrap(secondsRemaining())
+        XCTAssertLessThanOrEqual(paused, later - 2, "Opening the menu must not pause the actual timer.")
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(secondsRemaining(), paused)
-        perform("继续计时", windowButton: "pauseResume")
+        try await perform("继续计时", ticking: false)
         XCTAssertTrue(app.staticTexts["专注中"].waitForExistence(timeout: 5))
-        XCTAssertFalse(tray.title.contains("暂停"))
-        perform("结束专注", windowButton: "finishSession")
+        XCTAssertFalse((tray.title + tray.label).contains("暂停"))
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertLessThan(try XCTUnwrap(secondsRemaining()), paused)
+        try await perform("结束专注", ticking: true)
         dismissFeedback(in: app)
         XCTAssertTrue(app.textFields["focusName"].waitForExistence(timeout: 5))
     }

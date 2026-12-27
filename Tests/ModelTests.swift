@@ -5,6 +5,17 @@ import XCTest
 @testable import Toma
 
 final class ModelTests: XCTestCase {
+    func testReduceMotionDisablesAllCustomAnimationCurves() {
+        let normal = TomaMotion(reduced: false)
+        let reduced = TomaMotion(reduced: true)
+        XCTAssertNotNil(normal.quick)
+        XCTAssertNotNil(normal.standard)
+        XCTAssertNotNil(normal.accent)
+        XCTAssertNil(reduced.quick)
+        XCTAssertNil(reduced.standard)
+        XCTAssertNil(reduced.accent)
+    }
+
     #if os(macOS)
     func testMacTextSizesPreserveHierarchyAndReadableMinimum() {
         XCTAssertEqual(TomaTypography().minimum, 14)

@@ -15,7 +15,7 @@ struct MoodFace: View {
     let mood: FocusMood
     var play: Int = 0
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tomaMotion) private var motion
     @State private var lastPlay = 0
     @State private var frame: CGImage?
 
@@ -26,12 +26,13 @@ struct MoodFace: View {
     }
 
     var body: some View {
-        let request = Request(mood: mood, play: play, reduced: reduceMotion)
-        let current = play > 0 && !reduceMotion ? frame : nil
+        let request = Request(mood: mood, play: play, reduced: motion.reduced)
+        let current = play > 0 && !motion.reduced ? frame : nil
         if let image = current ?? FaceArt.poster(for: mood) {
             Image(decorative: image, scale: 1)
                 .resizable()
                 .scaledToFit()
+                .transaction { $0.animation = nil }
                 .task(id: request) { await animate(request) }
         }
     }
@@ -43,7 +44,7 @@ struct MoodFace: View {
         frame = nil
         guard triggered, !request.reduced else { return }
         #if DEBUG
-        if CommandLine.arguments.contains("-TomaUITest") { return }
+        if isStaticUITest { return }
         #endif
         guard let clip = await FaceArt.shared.clip(for: request.mood) else { return }
 

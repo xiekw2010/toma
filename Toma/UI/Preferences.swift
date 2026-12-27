@@ -54,6 +54,7 @@ struct MacTextSizing: ViewModifier {
 
 private struct CloudSettings: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @Binding var model: Model
     var body: some View {
         Form {
@@ -67,6 +68,8 @@ private struct CloudSettings: View {
             }
             Section {
                 Label(model.syncTitle, systemImage: model.syncIcon)
+                    .contentTransition(motion.reduced ? .identity : .opacity)
+                    .animation(motion.quick, value: model.syncState)
             } header: {
                 Text(tr("当前状态", "Status"))
             } footer: {
@@ -85,6 +88,7 @@ private struct CloudSettings: View {
 struct Preferences: View {
     @EnvironmentObject private var store: Store
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     #if os(macOS)
     @AppStorage(TomaTypography.preferenceKey) private var textSize = TomaTypography.sizes.lowerBound
     #endif
@@ -103,6 +107,8 @@ struct Preferences: View {
                     } label: {
                         Label(tr("iCloud 同步", "iCloud Sync"), systemImage: model.syncIcon)
                     }
+                    .contentTransition(motion.reduced ? .identity : .opacity)
+                    .animation(motion.quick, value: model.syncState)
                     .contentShape(.rect)
                 }.buttonStyle(.plain)
             }
@@ -156,6 +162,8 @@ struct Preferences: View {
                         Text(tr("专注时长", "Focus duration"))
                         Spacer()
                         Text(tr("\(model.minutes) 分钟", "\(model.minutes) min")).monospacedDigit().foregroundStyle(type.secondary)
+                            .contentTransition(motion.reduced ? .identity : .numericText(value: Double(model.minutes)))
+                            .animation(motion.quick, value: model.minutes)
                     }
                 }
                 .accessibilityIdentifier("minutesPreference")
@@ -176,10 +184,12 @@ struct Preferences: View {
                 VStack(alignment: .leading, spacing: 5) {
                     if let note = model.notificationNote {
                         Text(note).foregroundStyle(.primary)
+                            .transition(motion.reveal)
                     }
                     Text(tr("专注和休息到点后继续计时。休息时，点「继续专注」才会开始下一轮。", "The timer keeps running after an alert. Tap Resume Focus to start the next round after a break."))
                 }
                 .font(type.subheadline)
+                .animation(motion.quick, value: model.notificationNote)
             }
             Section {
                 Toggle(isOn: $model.soundEnabled) { Label(tr("提示音", "Chimes"), systemImage: "speaker.wave.2.fill") }
@@ -228,6 +238,7 @@ struct CheckForUpdatesButton: View {
 
 private struct SoftwareUpdateSettings: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @ObservedObject private var updates = DirectUpdates.shared
 
     private var version: String {
@@ -260,10 +271,12 @@ private struct SoftwareUpdateSettings: View {
                     Label(tr("更新已就绪", "Update ready"), systemImage: "checkmark.circle")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("updateReady")
+                        .transition(motion.reveal)
                 }
                 Spacer()
                 CheckForUpdatesButton().labelStyle(.titleOnly)
             }
+            .animation(motion.quick, value: updates.updateReady)
         } header: {
             Text(tr("软件更新", "Software Update"))
         } footer: {

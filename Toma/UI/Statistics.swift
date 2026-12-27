@@ -25,6 +25,7 @@ private typealias Bucket = FocusSeries.Bucket
 
 struct Statistics: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     let entries: [Entry]
     let live: Session
     @State private var period: Period = .week
@@ -46,7 +47,7 @@ struct Statistics: View {
         let date = calendar.date(byAdding: period.unit, value: offset, to: referenceDate) ?? referenceDate
         return calendar.dateInterval(of: period.unit, for: date) ?? DateInterval(start: date, duration: 0)
     }
-    private func elapsedDays(in selectedBucket: Bucket?) -> Int {
+    private func elapsedDays(in selectedBucket: Bucket?, interval: DateInterval) -> Int {
         let component: Calendar.Component = period == .year ? .month : .day
         let range = selectedBucket.flatMap { calendar.dateInterval(of: component, for: $0.date) } ?? interval
         let tomorrow = calendar.dateInterval(of: .day, for: .now)?.end ?? .now
@@ -130,42 +131,51 @@ struct Statistics: View {
             Label(label, systemImage: icon).foregroundStyle(type.secondary)
             Spacer(minLength: 0)
             Text(value).font(type.headline.monospacedDigit()).multilineTextAlignment(.trailing)
+                .contentTransition(motion.reduced ? .identity : .opacity)
         }
         .accessibilityElement(children: .combine)
     }
 
     var body: some View {
         let unit: Calendar.Component = period == .year ? .month : .day
-        let saved = FocusSeries(entries: entries, interval: interval, unit: unit, calendar: calendar)
+        let range = interval
+        let saved = FocusSeries(entries: entries, interval: range, unit: unit, calendar: calendar)
         let includeLive = !live.idle && !entries.contains(where: { $0.id == live.id })
         TimelineView(.periodic(from: .now, by: includeLive && live.phase == .running ? 1 : 60)) { _ in
             let now = Date.now
-            report(saved, includeLive: includeLive, at: now)
+            report(saved, interval: range, includeLive: includeLive, at: now)
                 .onChange(of: calendar.startOfDay(for: now), initial: true) {
                     guard !calendar.isDate(now, inSameDayAs: referenceDate) else { return }
                     referenceDate = now
                     selected = nil
                 }
         }
-        .onChange(of: period) {
-            offset = 0
-            selected = nil
-        }
         .navigationTitle(Page.stats.title)
     }
 
-    private func report(_ saved: FocusSeries, includeLive: Bool, at date: Date) -> some View {
+    // Switch units and return to the current period in one update, so the
+    // chart never animates through, for example, last week's offset in years.
+    private var periodSelection: Binding<Period> {
+        Binding(get: { period }, set: { next in
+            guard next != period else { return }
+            period = next
+            offset = 0
+            selected = nil
+        })
+    }
+
+    private func report(_ saved: FocusSeries, interval: DateInterval, includeLive: Bool, at date: Date) -> some View {
         var series = saved
         if includeLive { series.include(live, at: date) }
         let bins = series.buckets
         let focus = bins.first { $0.id == selected }
         let totals = focus?.totals ?? series.totals
         let total = totals.seconds
-        let days = elapsedDays(in: focus)
+        let days = elapsedDays(in: focus, interval: interval)
         let singleDay = focus != nil && period != .year
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Picker(tr("统计周期", "Period"), selection: $period) {
+                Picker(tr("统计周期", "Period"), selection: periodSelection) {
                     ForEach(Period.allCases, id: \.self) { Text($0.title) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
@@ -176,6 +186,8 @@ struct Statistics: View {
                     }
                     Spacer()
                     Text(rangeTitle(bins)).font(type.headline).multilineTextAlignment(.center)
+                        .contentTransition(motion.reduced ? .identity : .opacity)
+                        .animation(motion.quick, value: interval)
                     Spacer()
                     Button(tr("下一个周期", "Next Period"), systemImage: "chevron.right") {
                         offset += 1
@@ -199,21 +211,28 @@ struct Statistics: View {
                         .font(.system(size: 42, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.58)
+                        .contentTransition(motion.reduced ? .identity : .numericText(value: Double(total)))
+                        .animation(motion.standard, value: interval)
                 }
-                if totals.sessions == 0 {
-                    ContentUnavailableView(tr("该时段暂无专注记录", "No focus time in this period"), systemImage: "chart.bar")
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(tr("分钟", "Minutes")).font(type.caption).foregroundStyle(type.secondary)
-                        chart(bins)
+                VStack(alignment: .leading, spacing: 16) {
+                    if totals.sessions == 0 {
+                        ContentUnavailableView(tr("该时段暂无专注记录", "No focus time in this period"), systemImage: "chart.bar")
+                            .frame(maxWidth: .infinity, minHeight: 200)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(tr("分钟", "Minutes")).font(type.caption).foregroundStyle(type.secondary)
+                            chart(bins)
+                        }
+                        Divider()
+                        metric(tr("完整番茄", "Completed Pomodoros"), icon: "timer", value: tr("\(totals.completed) 个", "\(totals.completed)"))
+                        metric(tr("事项数量", "Sessions"), icon: "list.bullet", value: tr("\(totals.sessions) 个", "\(totals.sessions)"))
+                        metric(singleDay ? tr("每个事项平均专注", "Average per session") : tr("日均专注", "Daily average"), icon: "clock",
+                               value: duration(total / (singleDay ? totals.sessions : days)))
                     }
-                    Divider()
-                    metric(tr("完整番茄", "Completed Pomodoros"), icon: "timer", value: tr("\(totals.completed) 个", "\(totals.completed)"))
-                    metric(tr("事项数量", "Sessions"), icon: "list.bullet", value: tr("\(totals.sessions) 个", "\(totals.sessions)"))
-                    metric(singleDay ? tr("每个事项平均专注", "Average per session") : tr("日均专注", "Daily average"), icon: "clock",
-                           value: duration(total / (singleDay ? totals.sessions : days)))
                 }
+                // Bucket IDs stay stable by position. Only the displayed range
+                // drives interpolation, so scrubbing and live seconds stay exact.
+                .animation(motion.standard, value: interval)
             }
             .padding(24).frame(maxWidth: 780)
             .frame(maxWidth: .infinity)

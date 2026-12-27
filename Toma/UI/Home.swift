@@ -1,5 +1,72 @@
 import SwiftUI
 
+/// Apply motion to the control that changed, never to the shared timer model.
+struct TomaMotion: Equatable {
+    let reduced: Bool
+    // Springs can change course on a second tap without restarting at zero velocity.
+    var quick: Animation? { reduced ? nil : .smooth(duration: 0.20) }
+    var standard: Animation? { reduced ? nil : .smooth(duration: 0.36) }
+    var accent: Animation? { reduced ? nil : .spring(duration: 0.42, bounce: 0.12) }
+    var reveal: AnyTransition {
+        guard !reduced else { return .identity }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: 7)),
+                           removal: .opacity.combined(with: .offset(y: -3)).animation(quick))
+    }
+}
+
+extension EnvironmentValues {
+    var tomaMotion: TomaMotion { TomaMotion(reduced: accessibilityReduceMotion) }
+}
+
+#if os(macOS)
+/// Keep a single navigation stack and toolbar. Only the contents change.
+/// Drilling into a record and going back travel in opposite directions.
+struct DetailSwap<Key: Hashable, Content: View>: View {
+    let selection: Key
+    var forward: Bool? = nil
+    @ViewBuilder let content: Content
+    @Environment(\.tomaMotion) private var motion
+
+    private var transition: AnyTransition {
+        guard !motion.reduced else { return .identity }
+        let shift: CGFloat = forward.map { $0 ? 22 : -22 } ?? 0
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: shift, y: forward == nil ? 9 : 0)),
+            removal: .opacity.animation(motion.quick))
+    }
+
+    var body: some View {
+        ZStack {
+            content.id(selection).transition(transition)
+        }
+        .animation(motion.standard, value: selection)
+    }
+}
+#endif
+
+private struct SidebarHover: ViewModifier {
+    #if os(macOS)
+    @Environment(\.tomaMotion) private var motion
+    @State private var hovering = false
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(.primary.opacity(hovering ? 0.06 : 0))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 2)
+                    .animation(motion.quick, value: hovering)
+            }
+            .onHover { hovering = $0 }
+        #else
+        content
+        #endif
+    }
+}
+
 extension Color {
     static let tomato = Color(red: 240 / 255, green: 80 / 255, blue: 56 / 255)
     static let tomatoInk = Color(red: 198 / 255, green: 54 / 255, blue: 36 / 255)
@@ -40,7 +107,7 @@ func completedPomodoros(_ count: Int) -> String {
 private struct CompletedTomatoes: View {
     @Environment(\.tomaType) private var type
     let count: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tomaMotion) private var motion
 
     var body: some View {
         let visible = min(8, max(0, count))
@@ -51,7 +118,7 @@ private struct CompletedTomatoes: View {
                     .resizable()
                     .scaledToFit()
                     .frame(minWidth: 0, maxWidth: 20, maxHeight: 20)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.55).combined(with: .opacity),
+                    .transition(motion.reduced ? .identity : .asymmetric(insertion: .scale(scale: 0.66).combined(with: .opacity),
                                             removal: .identity))
             }
             if count > visible {
@@ -62,11 +129,11 @@ private struct CompletedTomatoes: View {
                     .lineLimit(1)
                     .padding(.leading, 2)
                     .layoutPriority(1)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .contentTransition(motion.reduced ? .identity : .numericText())
             }
         }
         .frame(height: visible > 0 ? max(20, type.minimum + 4) : 0)
-        .animation(reduceMotion ? nil : .spring(duration: 0.32, bounce: 0.25), value: count)
+        .animation(motion.accent, value: count)
         .accessibilityHidden(true)
     }
 }
@@ -117,6 +184,7 @@ private struct Today: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .modifier(SidebarHover())
         .accessibilityLabel(tr("查看统计", "View stats"))
         .accessibilityValue(tr("今日专注 \(time)，完整番茄 \(totals.completed) 个",
                                 "Focus today, \(time), \(completedPomodoros(totals.completed))"))
@@ -125,6 +193,7 @@ private struct Today: View {
 
 private struct ReturnToTimer: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     @Binding var model: Model
     private var symbol: String {
         switch model.live.phase {
@@ -141,6 +210,8 @@ private struct ReturnToTimer: View {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .foregroundStyle(model.accent)
+                    .contentTransition(motion.reduced ? .identity : .symbolEffect(.replace))
+                    .animation(motion.quick, value: symbol)
                     .accessibilityLabel(model.live.status(.now))
                 Text(verbatim: model.live.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 1)
@@ -162,6 +233,7 @@ private struct ReturnToTimer: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .modifier(SidebarHover())
         .accessibilityHint(tr("回到计时器", "Back to Timer"))
     }
 }
@@ -218,7 +290,7 @@ private struct HomeContent: View {
     @Environment(\.tomaType) private var type
     @Binding var model: Model
     let finishSession: (UUID) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tomaMotion) private var motion
     @Environment(\.colorScheme) private var scheme
     @State private var notice: String?
     @State private var bannerID = UUID()
@@ -235,28 +307,39 @@ private struct HomeContent: View {
         false
         #endif
     }
-    @ViewBuilder private func screen(_ page: Page, withSidebar: Bool = false) -> some View {
-        NavigationStack {
-            switch page {
-            case .focus: Focus(model: $model, hasSidebar: withSidebar, finishSession: finishSession)
-            case .sessions:
-                if withSidebar {
-                    switch libraryRoute {
-                    case .item(let id): SessionDetail(id: id, model: $model, embedded: true)
-                    case .archive: SessionBrowser(model: $model, archived: true)
-                    default: SessionBrowser(model: $model, focusSearch: true)
-                    }
-                } else {
-                    SessionBrowser(model: $model)
+    @ViewBuilder private func pageContent(_ page: Page, withSidebar: Bool) -> some View {
+        switch page {
+        case .focus: Focus(model: $model, hasSidebar: withSidebar, finishSession: finishSession)
+        case .sessions:
+            if withSidebar {
+                switch libraryRoute {
+                case .item(let id):
+                    SessionDetail(id: id, model: $model, embedded: true)
+                case .archive: SessionBrowser(model: $model, archived: true)
+                default: SessionBrowser(model: $model, focusSearch: true)
                 }
-            case .timeline: History(model: $model)
-            case .stats: Statistics(entries: model.entries, live: model.live)
-            case .settings: Preferences(model: $model)
+            } else {
+                SessionBrowser(model: $model)
             }
+        case .timeline: History(model: $model)
+        case .stats: Statistics(entries: model.entries, live: model.live)
+        case .settings: Preferences(model: $model)
+        }
+    }
+    private func screen(_ page: Page, withSidebar: Bool = false) -> some View {
+        NavigationStack {
+            #if os(macOS)
+            DetailSwap(selection: selectedPage.wrappedValue) {
+                pageContent(page, withSidebar: withSidebar)
+            }
+            #else
+            // TabView already transitions the selected tab. Don't animate it twice.
+            pageContent(page, withSidebar: withSidebar)
+            #endif
         }
     }
     private func show(_ text: String) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { notice = text }
+        withAnimation(motion.accent) { notice = text }
         bannerID = UUID()
     }
     private var tabs: some View {
@@ -321,6 +404,7 @@ private struct HomeContent: View {
             }
         }
         .listStyle(.sidebar)
+        .animation(motion.standard, value: model.organization)
         #if os(macOS)
         .font(type.body)
         #endif
@@ -328,7 +412,11 @@ private struct HomeContent: View {
 
     private var sidebarFooter: some View {
         VStack(spacing: 0) {
-            if showTimer { ReturnToTimer(model: $model) }
+            VStack(spacing: 0) {
+                if showTimer { ReturnToTimer(model: $model).transition(motion.reveal) }
+            }
+            .clipped()
+            .animation(motion.standard, value: showTimer)
             Today(model: $model)
             Divider().padding(.horizontal, 15)
             Button {
@@ -341,6 +429,7 @@ private struct HomeContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(model.tab == .settings ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .modifier(SidebarHover())
             Button {
                 model.tab = .settings
                 model.showCloud = true
@@ -350,6 +439,7 @@ private struct HomeContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18).padding(.vertical, 10)
             }.buttonStyle(.plain)
+                .modifier(SidebarHover())
         }
     }
 
@@ -375,7 +465,10 @@ private struct HomeContent: View {
                 NavigationSplitView {
                     sidebar
                 } detail: {
-                    screen(model.tab, withSidebar: true).id(selectedPage.wrappedValue)
+                    screen(model.tab, withSidebar: true)
+                        #if os(iOS)
+                        .id(selectedPage.wrappedValue)
+                        #endif
                 }
                 .navigationSplitViewStyle(.balanced)
             }
@@ -402,14 +495,14 @@ private struct HomeContent: View {
                     .glassEffect()
                     .padding(.top, 12)
                     .allowsHitTesting(false)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -8)))
+                    .transition(motion.reduced ? .identity : .opacity.combined(with: .offset(y: -8)))
             }
         }
         .task(id: bannerID) {
             guard notice != nil else { return }
             do {
                 try await Task.sleep(for: .seconds(2.5))
-                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.14)) { notice = nil }
+                withAnimation(motion.quick) { notice = nil }
             } catch {}
         }
         .task(id: model.live.deadline) {

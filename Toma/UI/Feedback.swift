@@ -26,6 +26,8 @@ struct FeedbackWindow: View {
 /// also open it directly, without giving an unrated entry a default mood.
 struct FeedbackEditor: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
+    @Namespace private var moodSelection
     let entryID: UUID
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -75,13 +77,14 @@ struct FeedbackEditor: View {
                             .accessibilityAddTraits(.isHeader)
                         HStack(spacing: 6) {
                             ForEach(FocusMood.allCases, id: \.self) { mood in
-                                MoodOption(mood: mood, selected: feedback.mood == mood) {
+                                MoodOption(mood: mood, selected: feedback.mood == mood, selection: moodSelection) {
                                     store.editFeedback(for: entryID) { value in
                                         value.mood = value.mood == mood ? nil : mood
                                     }
                                 }
                             }
                         }
+                        .animation(motion.standard, value: feedback.mood)
                         Divider()
                         VStack(alignment: .leading, spacing: 5) {
                             Text(verbatim: entry.name)
@@ -230,11 +233,14 @@ private struct FeedbackPresentation: ViewModifier {
 
 private struct MoodOption: View {
     @Environment(\.tomaType) private var type
+    @Environment(\.tomaMotion) private var motion
     let mood: FocusMood
     let selected: Bool
+    let selection: Namespace.ID
     let choose: () -> Void
 
     @State private var reactions = 0
+    @State private var hovering = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -258,7 +264,18 @@ private struct MoodOption: View {
             .padding(.top, 3)
             .padding(.bottom, 11)
             .frame(maxWidth: .infinity)
-            .background(selected ? Color.tomato.opacity(0.12) : Color.clear, in: .rect(cornerRadius: 22))
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 22)
+                        .fill(Color.tomato.opacity(0.12))
+                        .matchedGeometryEffect(id: "mood", in: selection)
+                        .transition(.identity)
+                } else if hovering {
+                    RoundedRectangle(cornerRadius: 22)
+                        .fill(Color.tomato.opacity(0.055))
+                }
+            }
+            .animation(motion.quick, value: hovering)
             .overlay(alignment: .topTrailing) {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
@@ -266,11 +283,17 @@ private struct MoodOption: View {
                         .foregroundStyle(.white, Color.tomatoInk)
                         .font(.system(size: 16, weight: .semibold))
                         .padding(6)
+                        .transition(motion.reduced ? .identity : .asymmetric(
+                            insertion: .scale(scale: 0.65).combined(with: .opacity).animation(motion.quick?.delay(0.1)),
+                            removal: .opacity.animation(motion.quick)))
                 }
             }
             .contentShape(.rect(cornerRadius: 22))
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
         .accessibilityLabel(mood.title)
         .accessibilityIdentifier("feedback-\(mood.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : [])

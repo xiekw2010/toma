@@ -4,10 +4,21 @@ import SwiftUI
 import AppKit
 #endif
 
+#if DEBUG
+// Most UI tests use a quiet clock. Interaction tests opt into the same
+// animations as a normal launch while keeping the isolated data store.
+let isStaticUITest = CommandLine.arguments.contains("-TomaUITest")
+    && !CommandLine.arguments.contains("-TomaTestMotion")
+#endif
+
 @main
 struct TomaApp: App {
     @StateObject private var store: Store
     @Environment(\.scenePhase) private var phase
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(TrayDelegate.self) private var trayDelegate
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     init() {
         // A watch message can wake iOS before it creates a window. Install
@@ -39,7 +50,7 @@ struct TomaApp: App {
         #endif
         #endif
         #if DEBUG && os(iOS)
-        if CommandLine.arguments.contains("-TomaUITest") {
+        if isStaticUITest {
             // XCUITest waits for animations to stop before dispatching taps.
             // Keep the actual clock running, but skip UIKit transitions in tests.
             UIView.setAnimationsEnabled(false)
@@ -49,6 +60,20 @@ struct TomaApp: App {
 
     private var content: some View {
         Home(model: store.binding)
+            #if os(macOS) && DEBUG
+            // macOS can hide status items in overflow. Exercise the same
+            // menu in the test window when the status item is unreachable.
+            .overlay(alignment: .topLeading) {
+                if CommandLine.arguments.contains("-TomaTestTray") && CommandLine.arguments.contains("-TomaUITest") {
+                    Button("Toma") {
+                        trayDelegate.tray?.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                    }
+                    .accessibilityIdentifier("testTray")
+                    .fixedSize()
+                    .padding(12)
+                }
+            }
+            #endif
             #if os(macOS) && TOMA_DIRECT
             .safeAreaInset(edge: .bottom, spacing: 0) { UpdateNotice() }
             #endif
@@ -66,6 +91,7 @@ struct TomaApp: App {
         #if os(macOS)
         Window("Toma", id: "toma") { content }
             .defaultSize(width: 1018, height: 674)
+            .onChange(of: AppLanguage.current) { trayDelegate.tray?.refresh(at: .now) }
             .onChange(of: store.model.appearance, initial: true) {
                 // Clear the app override when following macOS. Clearing a per-window
                 // SwiftUI preference can leave the content in the previous scheme.
@@ -77,6 +103,7 @@ struct TomaApp: App {
             }
             .onChange(of: phase, initial: true) {
                 // The timer remains in the menu bar after the last window closes.
+                trayDelegate.install(store: store, openWindow: openWindow)
                 store.setForeground(true)
                 #if os(macOS) && TOMA_DIRECT
                 DirectUpdates.shared.start(store: store)
@@ -100,14 +127,6 @@ struct TomaApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commandsRemoved()
-        MenuBarExtra {
-            Tray(model: store.binding)
-                .environmentObject(store)
-                .environment(\.locale, AppLanguage.current.locale)
-        } label: {
-            TrayLabel(live: store.model.live)
-                .environment(\.locale, AppLanguage.current.locale)
-        }.menuBarExtraStyle(.menu)
         #else
         WindowGroup { content }
             .onChange(of: phase, initial: true) { store.setForeground(phase == .active) }
