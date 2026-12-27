@@ -75,6 +75,54 @@ final class ArchiveTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(Entry.self, from: PropertyListEncoder().encode(unknown)), unknown)
     }
 
+    func testUneditedLegacyDurationUsesOriginalUnitOfMostRecentRound() throws {
+        let old = Entry(name: "Read", date: zero, spans: [
+            Span(.work, 540, round: 1, goal: 300),
+            Span(.work, 900, round: 2, goal: 1500),
+            Span(.pause, 150, round: 2, goal: 1500),
+            Span(.work, 600, round: 2, goal: 1800),
+            Span(.rest, 30, round: 2, goal: 300)
+        ], completed: 2)
+        var model = Model()
+        model.minutes = 45
+        model.entries = [old]
+        XCTAssertEqual(model.focusMinutes(for: try XCTUnwrap(model.library.first)), 25)
+        model.resumeSession(old.id)
+        XCTAssertEqual(model.live.roundGoal, 1500)
+        XCTAssertEqual(model.entries, [old])
+    }
+
+    func testDurationMergesIndependentlyOfTimerAndOtherSessionFields() throws {
+        let live = started("Read")
+        let id = try XCTUnwrap(live.currentSession?.sessionID)
+        let phone = edited(live, after: 10) { model, _ in
+            model.organization[id] = SessionOrganization(focusMinutes: 40)
+        }
+        let mac = edited(live, after: 30) { model, date in
+            model.organization[id] = SessionOrganization(name: "Research", placement: .pinned(1))
+            model.adjust(5)
+            model.live.takeBreak(at: date)
+        }
+        XCTAssertEqual(mac.version, 4)
+        let merged = mac.merged(with: phone)
+        XCTAssertEqual(merged, phone.merged(with: mac))
+        XCTAssertEqual(merged.organization[id], SessionOrganization(name: "Research", placement: .pinned(1), focusMinutes: 40))
+        XCTAssertEqual(merged.active, mac.active)
+        let next = edited(try PrivateCloud.unpack(PrivateCloud.pack(merged)), after: 330) {
+            $0.continueSession(at: $1)
+        }
+        XCTAssertEqual(next.currentSession?.target, 40)
+        XCTAssertEqual(next.currentSession?.settled.first?.goal, 1500)
+        XCTAssertEqual(next.version, 5)
+        let later = edited(phone, after: 400) { model, _ in model.organization[id]?.focusMinutes = 15 }
+        let result = next.merged(with: later)
+        XCTAssertEqual(result.organization[id]?.focusMinutes, 15)
+        XCTAssertEqual(result.active, next.active)
+        XCTAssertEqual(result, later.merged(with: next))
+        let invalid = edited(result, after: 500) { model, _ in model.organization[id]?.focusMinutes = 181 }
+        XCTAssertThrowsError(try invalid.validate())
+    }
+
     func testLegacyActiveSessionRecountsSettledWorkAndKeepsOpenRound() throws {
         var live = Session(phase: .running, name: "阅读", origin: zero)
         live.takeBreak(at: zero.addingTimeInterval(3000))

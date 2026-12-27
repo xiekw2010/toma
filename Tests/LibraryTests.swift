@@ -132,6 +132,105 @@ extension LibraryTests {
     }
 
     @MainActor
+    func testTemporaryAdditionsNeverBecomeTheSessionDuration() throws {
+        let file = disk()
+        let store = Store(disk: file)
+        var edit = store.model
+        edit.minutes = 5
+        edit.draft = "Review"
+        edit.startSession(at: origin)
+        let id = edit.live.sessionID
+        for _ in 0..<4 { edit.adjust(5) }
+        store.replace(edit)
+        XCTAssertEqual(edit.live.deadline, at(1500))
+        XCTAssertEqual(edit.focusMinutes(for: try XCTUnwrap(edit.library.first)), 5)
+        let saved = try XCTUnwrap(store.finishSession(id, at: at(1500)))
+        XCTAssertEqual(saved.completed, 5)
+        XCTAssertEqual(saved.lastGoal, 5)
+
+        let other = record(store, "Review", 1600, 60, minutes: 50)
+        var restored = Store(disk: file).model
+        restored.resumeSession(id, at: at(1800))
+        XCTAssertEqual(restored.live.target, 5)
+        restored.resumeSession(other, at: at(1900))
+        XCTAssertEqual(restored.live.target, 50)
+    }
+
+    @MainActor
+    func testSessionDurationAppliesAfterPauseAndBreakAndSurvivesRelaunch() throws {
+        let file = disk()
+        let store = Store(disk: file)
+        let id = record(store, "Review", 0, 300, minutes: 5)
+        let original = try XCTUnwrap(store.model.entries.first)
+        var edit = store.model
+        edit.resumeSession(id, at: at(600))
+        edit.adjust(5)
+        edit.live.pauseOrResume(at: at(780))
+        store.replace(edit)
+        let paused = try file.load().archive
+        store.setFocusMinutes(25, for: id)
+        let changed = try file.load().archive
+        XCTAssertEqual(changed.version, 5)
+        XCTAssertEqual(changed.active, paused.active)
+        XCTAssertEqual(changed.slot, paused.slot)
+        XCTAssertEqual(changed.history, [original])
+        XCTAssertEqual(changed.minutes.value, 5)
+
+        let restored = Store(disk: file)
+        edit = restored.model
+        XCTAssertEqual(edit.focusMinutes(for: try XCTUnwrap(edit.library.first)), 25)
+        XCTAssertEqual(edit.live.timer(at(900)), "07:00")
+        edit.live.pauseOrResume(at: at(900))
+        XCTAssertEqual(edit.live.deadline, at(1320))
+        edit.live.takeBreak(at: at(1320))
+        XCTAssertEqual(edit.live.completed, 2)
+        edit.continueSession(at: at(1620))
+        XCTAssertEqual(edit.live.target, 25)
+        XCTAssertEqual(edit.live.roundGoal, 1500)
+        edit.adjust(5)
+        edit.adjust(5)
+        XCTAssertEqual(edit.live.deadline, at(3720))
+        restored.replace(edit)
+        let entry = try XCTUnwrap(restored.finishSession(edit.live.id, at: at(3720)))
+        XCTAssertEqual(entry.completed, 3) // Two 5-minute units and one 25-minute unit.
+        XCTAssertEqual(entry.spans.filter { $0.kind == .work }.compactMap(\.goal), [300, 300, 1500])
+        restored.setArchived(id, true)
+        var next = Store(disk: file).model
+        XCTAssertEqual(next.entries, [entry, original])
+        next.resumeSession(id, at: at(4500))
+        XCTAssertEqual(next.live.target, 25)
+        XCTAssertEqual(next.minutes, 5)
+        XCTAssertEqual(try file.load().archive.version, 5)
+    }
+
+    @MainActor
+    func testEditWhileWaitingToRetryAndRejectInvalidOrDeletedRows() throws {
+        let file = disk()
+        let store = Store(disk: file)
+        let id = record(store, "Read", 0, 60)
+        for value in [0, 181] { store.setFocusMinutes(value, for: id) }
+        XCTAssertNil(store.model.organization[id])
+        var edit = store.model
+        edit.resumeSession(id, at: at(120))
+        edit.adjust(-5)
+        edit.discardRound(ifUnchanged: edit.live, at: at(240))
+        store.replace(edit)
+        store.setFocusMinutes(1, for: id)
+        XCTAssertEqual(store.model.displayedSession.timer(at(270)), "01:00")
+        store.setFocusMinutes(180, for: id)
+        edit = store.model
+        XCTAssertEqual(edit.displayedSession.timer(at(270)), "03:00:00")
+        edit.continueSession(at: at(270))
+        XCTAssertEqual(edit.live.roundGoal, 10800)
+        store.replace(edit)
+        _ = store.finishSession(edit.live.id, at: at(330))
+        try store.deleteSession(XCTUnwrap(store.model.library.first))
+        store.setFocusMinutes(10, for: id)
+        XCTAssertTrue(try file.load().archive.organization.isEmpty)
+        XCTAssertTrue(store.model.library.isEmpty)
+    }
+
+    @MainActor
     func testSwitchSavesFeedbackExactlyOnceAndEditsStayLocalToVisit() throws {
         let file = disk()
         let store = Store(disk: file)

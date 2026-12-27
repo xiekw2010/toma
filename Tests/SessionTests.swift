@@ -102,7 +102,8 @@ final class SessionTests: XCTestCase {
     func testTrayUsesCurrentCommandsOnEachOpening() throws {
         let url = URL.temporaryDirectory.appendingPathComponent("tray-\(UUID()).plist")
         let store = Store(disk: DiskStore(url: url))
-        let tray = Tray(store: store, button: NSButton(frame: .zero), openWindow: EnvironmentValues().openWindow)
+        let button = NSButton(frame: .zero)
+        let tray = Tray(store: store, button: button, openWindow: EnvironmentValues().openWindow)
         let menu = tray.menu
         func choose(_ title: String, in group: NSMenu) throws {
             let item = try XCTUnwrap(group.item(withTitle: title))
@@ -126,18 +127,28 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(store.model.live.resting)
         XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "增加 5 分钟")).isEnabled)
         XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "放弃本轮")).isEnabled)
+        store.setFocusMinutes(40, for: model.live.sessionID)
+        XCTAssertEqual(store.model.live.goal, 300)
         try choose("继续专注", in: menu)
+        XCTAssertEqual(store.model.live.target, 40)
+        try choose("增加 5 分钟", in: menu)
+        XCTAssertEqual(store.model.live.target, 45)
         let discard = try XCTUnwrap(menu.item(withTitle: "放弃本轮")?.submenu)
         try choose("仅放弃本轮，保留事项", in: discard)
         XCTAssertEqual(store.model.live.phase, .retry)
+        XCTAssertTrue(try XCTUnwrap(button.image?.accessibilityDescription).contains("40:00"))
+        store.setFocusMinutes(50, for: model.live.sessionID)
+        XCTAssertTrue(try XCTUnwrap(button.image?.accessibilityDescription).contains("50:00"))
         try choose("重新开始本轮", in: menu)
         XCTAssertEqual(store.model.live.phase, .running)
+        XCTAssertEqual(store.model.live.target, 50)
         try choose("结束专注", in: menu)
         XCTAssertTrue(store.model.live.idle)
         let recent = try XCTUnwrap(menu.item(withTitle: "最近专注")?.submenu)
         try choose("写作", in: recent)
         XCTAssertEqual(store.model.live.sessionID, model.live.sessionID)
         XCTAssertEqual(store.model.live.phase, .running)
+        XCTAssertEqual(store.model.live.target, 50)
     }
 
     @MainActor

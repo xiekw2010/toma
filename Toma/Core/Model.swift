@@ -149,7 +149,21 @@ struct Model: Equatable {
     var syncIcon: String { syncState.icon }
     var title: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     var accent: Color { live.resting ? .tea : .tomato }
-    var currentGoal: Int { live.idle ? minutes : live.target }
+    var currentGoal: Int { live.idle ? minutes : displayedSession.target }
+
+    var nextRoundMinutes: Int {
+        guard !live.idle else { return minutes }
+        return organization[live.sessionID]?.focusMinutes ?? live.configuredMinutes ?? Int(live.roundGoal / 60)
+    }
+
+    /// A discarded attempt has no current countdown. Preview the restart
+    /// without changing the persisted timer or taking ownership of its slot.
+    var displayedSession: Session {
+        guard live.phase == .retry else { return live }
+        var preview = live
+        preview.target = nextRoundMinutes
+        return preview
+    }
 
     /// Continuing a finished timer creates a new visit. Keeping the previous
     /// saved value through a switch lets Archive commit both changes together.
@@ -157,11 +171,12 @@ struct Model: Equatable {
         guard let item = library.first(where: { $0.id == id }) else { return }
         tab = .focus
         guard live.idle || live.sessionID != id else { return }
-        guard let latest = item.entries.first else { return }
+        guard !item.entries.isEmpty else { return }
+        let duration = focusMinutes(for: item)
         if !live.idle { endSession(at: date) } else { saved = nil }
         if item.archived { organization[id, default: SessionOrganization()].placement = .recent }
         live = Session(phase: .running, name: item.name, origin: date,
-                       target: latest.lastGoal ?? minutes, parentID: id,
+                       target: duration, parentID: id,
                        startingRound: (item.entries.map(\.lastRound).max() ?? 0) + 1)
         draft = ""
     }
@@ -181,7 +196,8 @@ struct Model: Equatable {
         draft = ""
     }
     mutating func continueSession(at date: Date = .now) {
-        if live.resting { live.target = live.configuredMinutes ?? minutes }
+        guard live.resting || live.phase == .retry else { return }
+        live.target = nextRoundMinutes
         live.start(at: date)
     }
     mutating func discardRound(ifUnchanged expected: Session, at date: Date = .now) {

@@ -189,11 +189,19 @@ private struct Dial: View {
     }
 }
 
-private struct DurationPicker: View {
-    @Binding var model: Model
+struct DurationPicker: View {
+    @Environment(\.tomaType) private var type
     @Environment(\.dismiss) private var dismiss
     @Environment(\.tomaMotion) private var motion
-    @State private var minutes = 25
+    @State private var minutes: Int
+    private let sessionName: String?
+    private let save: (Int) -> Void
+
+    init(minutes: Int, sessionName: String? = nil, save: @escaping (Int) -> Void) {
+        _minutes = State(initialValue: minutes)
+        self.sessionName = sessionName
+        self.save = save
+    }
 
     private func step(_ delta: Int) {
         withAnimation(motion.quick) {
@@ -201,55 +209,74 @@ private struct DurationPicker: View {
         }
     }
 
+    private var controls: some View {
+        VStack(spacing: sessionName == nil ? 24 : 16) {
+            if let sessionName {
+                Text(verbatim: sessionName)
+                    .font(type.headline)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text("\(minutes)").font(.system(size: 54, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(motion.reduced ? .identity : .numericText(value: Double(minutes)))
+                Text(tr("分钟", "min")).foregroundStyle(type.secondary)
+            }
+            HStack(spacing: 18) {
+                Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") { step(-5) }
+                    .disabled(minutes == 1)
+                Slider(
+                    value: Binding(get: { Double(minutes) }, set: { minutes = Int($0) }), in: 1...180,
+                    step: 1
+                )
+                .accessibilityLabel(tr("专注时长", "Focus Duration"))
+                .accessibilityValue(tr("\(minutes) 分钟", minutes == 1 ? "1 minute" : "\(minutes) minutes"))
+                .accessibilityIdentifier("focus-duration-slider")
+                Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") { step(5) }
+                    .disabled(minutes == 180)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            if sessionName != nil {
+                Text(tr("从下一轮起，每专注 \(minutes) 分钟计 1 个番茄。本轮计时和历史记录不变。",
+                        "Starting next round, this is the length of one Pomodoro. Current and past rounds stay the same."))
+                    .font(type.subheadline).foregroundStyle(type.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(24)
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text("\(minutes)").font(.system(size: 54, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(motion.reduced ? .identity : .numericText(value: Double(minutes)))
-                    Text(tr("分钟", "min")).foregroundStyle(.secondary)
-                }
-                HStack(spacing: 18) {
-                    Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") { step(-5) }
-                        .disabled(minutes == 1)
-                    Slider(
-                        value: Binding(get: { Double(minutes) }, set: { minutes = Int($0) }), in: 1...180,
-                        step: 1
-                    )
-                    .accessibilityLabel(tr("专注时长", "Focus Duration"))
-                    .accessibilityValue(tr("\(minutes) 分钟", minutes == 1 ? "1 minute" : "\(minutes) minutes"))
-                    Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") { step(5) }
-                        .disabled(minutes == 180)
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .controlSize(.large)
+            ScrollView {
+                controls
             }
-            .padding(28)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center, for: .alignment)
             .navigationTitle(tr("专注时长", "Focus Duration"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(tr("取消", "Cancel"), role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(tr("取消", "Cancel"), role: .cancel) { dismiss() }
+                        .accessibilityIdentifier("focus-duration-cancel")
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(tr("完成", "Done")) {
-                        guard model.live.idle else {
-                            dismiss()
-                            return
-                        }
-                        model.adjust(minutes - model.currentGoal)
+                    Button(sessionName == nil ? tr("完成", "Done") : tr("保存", "Save")) {
+                        save(minutes)
                         dismiss()
                     }
+                    .accessibilityIdentifier("focus-duration-save")
                 }
             }
         }
-        .onAppear { minutes = model.currentGoal }
         #if os(macOS)
-        .frame(width: 400, height: 252)
+        .frame(width: 400, height: sessionName == nil ? 252 : 340)
         #else
-        .presentationDetents([.height(288)])
+        .presentationDetents(sessionName == nil ? [.height(288)] : [.height(360), .large])
         #endif
     }
 }
@@ -490,7 +517,7 @@ struct Focus: View {
                     .frame(height: 40)
                     .animation(motion.standard, value: live.phase)
                     ZStack {
-                        Dial(session: live, side: size, color: model.accent, remind: model.remind)
+                        Dial(session: model.displayedSession, side: size, color: model.accent, remind: model.remind)
                             .accessibilityHidden(live.idle)
                         if live.idle {
                             Button {
@@ -590,17 +617,22 @@ struct Focus: View {
         #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if live.inRound {
+                if !live.idle {
                     Menu {
-                        Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") {
-                            model.adjust(-5)
-                        }.disabled(live.target <= 5)
-                        Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") {
-                            model.adjust(5)
-                        }.disabled(live.target > 175)
-                        Divider()
-                        Button(tr("放弃本轮", "Discard Round"), systemImage: "trash", role: .destructive) {
-                            discardCandidate = live
+                        SessionDurationButton(id: live.sessionID, name: live.name, minutes: model.nextRoundMinutes)
+                        if live.inRound {
+                            Section(tr("仅调整本轮提醒", "This Round’s Alert")) {
+                                Button(tr("减少 5 分钟", "Subtract 5 Minutes"), systemImage: "minus") {
+                                    model.adjust(-5)
+                                }.disabled(live.target <= 5)
+                                Button(tr("增加 5 分钟", "Add 5 Minutes"), systemImage: "plus") {
+                                    model.adjust(5)
+                                }.disabled(live.target > 175)
+                            }
+                            Divider()
+                            Button(tr("放弃本轮", "Discard Round"), systemImage: "trash", role: .destructive) {
+                                discardCandidate = live
+                            }
                         }
                     } label: {
                         Label(tr("本轮操作", "Round Options"), systemImage: "ellipsis")
@@ -666,10 +698,13 @@ struct Focus: View {
             }
         }
         .sheet(isPresented: $editingDuration) {
-            DurationPicker(model: $model)
-                #if os(iOS)
-                .preferredColorScheme(model.appearance.colorScheme)
-                #endif
+            DurationPicker(minutes: model.currentGoal) { minutes in
+                guard model.live.idle else { return }
+                model.adjust(minutes - model.currentGoal)
+            }
+            #if os(iOS)
+            .preferredColorScheme(model.appearance.colorScheme)
+            #endif
         }
         .confirmationDialog(
             tr("放弃第 \(live.round) 轮？", "Discard round \(live.round)?"), isPresented: discardPrompt,

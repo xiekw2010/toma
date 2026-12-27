@@ -159,7 +159,7 @@ struct Preferences: View {
                         }), in: 1...180
                 ) {
                     HStack {
-                        Text(tr("专注时长", "Focus duration"))
+                        Text(tr("新事项默认时长", "Default for new sessions"))
                         Spacer()
                         Text(tr("\(model.minutes) 分钟", "\(model.minutes) min")).monospacedDigit().foregroundStyle(type.secondary)
                             .contentTransition(motion.reduced ? .identity : .numericText(value: Double(model.minutes)))
@@ -173,7 +173,8 @@ struct Preferences: View {
             } header: {
                 Text(tr("专注与休息", "Focus and breaks"))
             } footer: {
-                Text(tr("每轮按开始时设定的时长计算番茄。中途加减时间只调整提醒。", "Each Pomodoro uses the duration set at the start of its round. Adjusting a running timer only moves the alert."))
+                Text(tr("每个事项的专注时长就是 1 个番茄。已有事项可在「…」里单独修改。计时中加减时间只调整本轮提醒。",
+                        "Each session’s focus duration is one Pomodoro. Use its … menu to change it. Adding or subtracting time only moves the current round’s alert."))
                     .font(type.subheadline)
             }
             Section {

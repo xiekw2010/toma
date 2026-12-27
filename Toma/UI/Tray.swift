@@ -192,7 +192,7 @@ final class Tray: NSObject, NSMenuDelegate {
         today.textColor = .secondaryLabelColor
         today.setAccessibilityIdentifier("trayToday")
         today.autoresizingMask = [.width]
-        sessionObserver = store.$model.map(\.live).removeDuplicates().sink { [weak self] live in
+        sessionObserver = store.$model.map(\.displayedSession).removeDuplicates().sink { [weak self] live in
             // @Published emits before store.model has been replaced.
             self?.draw(live, at: .now)
             self?.setTicking(live.ticking)
@@ -223,7 +223,7 @@ final class Tray: NSObject, NSMenuDelegate {
     }
 
     func refresh(at date: Date) {
-        draw(store.model.live, at: date)
+        draw(store.model.displayedSession, at: date)
         if tracking { updateToday(at: date) }
     }
 

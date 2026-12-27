@@ -190,10 +190,10 @@ final class TomaUITests: XCTestCase {
             app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaDeadlineFixture", mode]
             app.launch()
             XCTAssertTrue(app.staticTexts["Deadline"].waitForExistence(timeout: 12))
-            let banner = rest ? "休息时间已到，准备好后点「继续专注」" : "已达目标，专注仍在计时"
+            let banner = rest ? "休息时间已到，准备好后点「继续专注」" : "倒计时结束，专注仍在计时"
             XCTAssertTrue(app.staticTexts[banner].waitForExistence(timeout: 14))
             XCTAssertTrue(app.staticTexts[banner].waitForNonExistence(timeout: 6))
-            XCTAssertTrue(app.staticTexts[rest ? "短休息" : "已达目标 · 继续专注"].exists)
+            XCTAssertTrue(app.staticTexts[rest ? "短休息" : "倒计时结束 · 继续专注"].exists)
             XCTAssertTrue(app.staticTexts["Deadline"].exists)
             if rest {
                 XCTAssertFalse(app.buttons["pauseResume"].exists)
@@ -536,6 +536,32 @@ final class TomaUITests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor
+    func testSessionDurationFromDetailAndRoundMenu() async throws {
+        let app = startSession(named: "Research")
+        try await Task.sleep(for: .milliseconds(1100))
+        finishAndOpenTimeline(in: app)
+        press(app.descendants(matching: .any).matching(identifier: "historyEntry").firstMatch)
+
+        func editDuration(in menu: String, expecting minutes: Int) {
+            press(app.buttons[menu].firstMatch)
+            press(app.buttons["library-focus-duration"].firstMatch)
+            XCTAssertTrue(app.staticTexts["\(minutes)"].firstMatch.waitForExistence(timeout: 5))
+        }
+
+        editDuration(in: "library-more", expecting: 25)
+        press(app.buttons["增加 5 分钟"])
+        press(app.buttons["focus-duration-save"])
+        press(app.buttons["library-continue"].firstMatch)
+        editDuration(in: "roundOptions", expecting: 30)
+        press(app.buttons["减少 5 分钟"])
+        press(app.buttons["focus-duration-cancel"])
+        press(app.buttons["roundOptions"].firstMatch)
+        press(app.buttons["增加 5 分钟"].firstMatch)
+        editDuration(in: "roundOptions", expecting: 30)
+        press(app.buttons["focus-duration-cancel"])
+    }
+
     @MainActor
     func testLanguageMenuChangesLiveAndSurvivesRelaunch() {
         let app = XCUIApplication()

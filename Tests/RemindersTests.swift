@@ -311,7 +311,7 @@ final class RemindersTests: XCTestCase {
         XCTAssertEqual(center.played.map(\.lastPathComponent), ["focus.wav"])
         let request = try XCTUnwrap(center.scheduled?.request(now: deadline.addingTimeInterval(-1)))
         XCTAssertNil(request.content.sound)
-        XCTAssertEqual(request.content.title, "已达专注目标")
+        XCTAssertEqual(request.content.title, "专注倒计时结束")
     }
     #endif
 

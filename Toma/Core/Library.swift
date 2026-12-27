@@ -14,6 +14,7 @@ enum SessionPlacement: Codable, Equatable, Sendable {
 struct SessionOrganization: Equatable, Sendable {
     var name: String?
     var placement = SessionPlacement.recent
+    var focusMinutes: Int?
 }
 
 struct SessionItem: Identifiable, Equatable {
@@ -54,6 +55,13 @@ struct VisitDay: Identifiable {
 }
 
 extension Model {
+    /// Until the first explicit edit, the round's original unit already stores
+    /// the duration chosen at creation. Never infer it from an adjusted alert.
+    func focusMinutes(for item: SessionItem) -> Int {
+        if !live.idle && live.sessionID == item.id { return nextRoundMinutes }
+        return organization[item.id]?.focusMinutes ?? item.entries.lazy.compactMap(\.lastGoal).first ?? minutes
+    }
+
     var library: [SessionItem] {
         var groups = Dictionary(grouping: entries, by: \.sessionID)
         if !live.idle, groups[live.sessionID] == nil { groups[live.sessionID] = [] }
@@ -77,6 +85,14 @@ extension Model {
 }
 
 extension Store {
+    func setFocusMinutes(_ minutes: Int, for id: UUID) {
+        guard (1...180).contains(minutes), model.organization[id]?.focusMinutes != minutes,
+              model.library.contains(where: { $0.id == id }) else { return }
+        var edit = model
+        edit.organization[id, default: SessionOrganization()].focusMinutes = minutes
+        replace(edit)
+    }
+
     func setPinned(_ id: UUID, _ value: Bool) {
         guard let item = model.library.first(where: { $0.id == id }),
               !item.archived, item.pinned != value else { return }

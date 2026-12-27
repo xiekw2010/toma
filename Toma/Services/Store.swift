@@ -133,7 +133,7 @@ final class Store: ObservableObject {
         }
         model = next
         #if os(iOS)
-        if new.live != previous.live { liveTimer?.reconcile(new.live) }
+        if next.displayedSession != previous.displayedSession { liveTimer?.reconcile(next.displayedSession) }
         if new.live != previous.live || new.minutes != previous.minutes || new.remind != previous.remind || new.organization != previous.organization {
             watchLink?.publish()
         }
@@ -267,7 +267,7 @@ final class Store: ObservableObject {
         AppLanguage.preference = value
         updateAlarm(ask: false)
         #if os(iOS)
-        liveTimer?.reconcile(model.live)
+        liveTimer?.reconcile(model.displayedSession)
         watchLink?.publish(force: true)
         #endif
     }
@@ -282,7 +282,7 @@ final class Store: ObservableObject {
     func setForeground(_ active: Bool) {
         if !active { flushFeedback() }
         #if os(iOS)
-        liveTimer?.setForeground(active, session: model.live)
+        liveTimer?.setForeground(active, session: model.displayedSession)
         if active { watchLink?.publish() }
         #endif
         refresh?.cancel()
@@ -363,7 +363,7 @@ final class Store: ObservableObject {
                 file.archive = merged
                 model.apply(merged)
                 #if os(iOS)
-                liveTimer?.reconcile(model.live)
+                liveTimer?.reconcile(model.displayedSession)
                 watchLink?.publish()
                 #endif
                 updateAlarm(ask: false)

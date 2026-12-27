@@ -216,7 +216,7 @@ private struct ReturnToTimer: View {
                 Text(verbatim: model.live.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 1)
                 TimelineView(.periodic(from: .now, by: 1)) { view in
-                    Text(verbatim: model.live.timer(view.date)).monospacedDigit().lineLimit(1)
+                    Text(verbatim: model.displayedSession.timer(view.date)).monospacedDigit().lineLimit(1)
                         #if os(macOS)
                         .fixedSize()
                         #else
@@ -516,7 +516,7 @@ private struct HomeContent: View {
                 guard !Task.isCancelled, model.remind, model.live.deadline == deadline else { return }
                 show(model.live.resting
                      ? tr("休息时间已到，准备好后点「继续专注」", "Break over. Resume focus when you’re ready.")
-                     : tr("已达目标，专注仍在计时", "Goal reached. The timer is still running."))
+                     : tr("倒计时结束，专注仍在计时", "Countdown ended. Focus time is still being recorded."))
             } catch {}
         }
         .onChange(of: model.saved?.id) {

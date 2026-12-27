@@ -37,7 +37,7 @@ final class WatchCommands {
     func snapshot() -> WatchSnapshot {
         let model = store.model
         let rows = shortcuts(for: model)
-        let timing = Timing(session: model.live, minutes: model.minutes, remind: model.remind,
+        let timing = Timing(session: model.displayedSession, minutes: model.minutes, remind: model.remind,
                             language: AppLanguage.preference.rawValue, shortcuts: rows)
         if previous != timing {
             revision = UUID()
@@ -45,7 +45,7 @@ final class WatchCommands {
         }
         let pinned = rows.prefix { $0.pinned }
         let first = pinned.prefix(WatchShortcut.pageSize) + rows.dropFirst(pinned.count).prefix(WatchShortcut.pageSize)
-        return WatchSnapshot(session: model.live, minutes: model.minutes, reminderEnabled: model.remind,
+        return WatchSnapshot(session: timing.session, minutes: model.minutes, reminderEnabled: model.remind,
                              revision: revision, timestamp: .now, shortcuts: first.isEmpty ? nil : Array(first),
                              language: timing.language)
     }

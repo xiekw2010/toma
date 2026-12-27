@@ -17,7 +17,7 @@ private extension ActivityViewContext where Attributes == TimerAttributes {
 
     var title: String {
         switch state.phase {
-        case .running: overdue ? language.text("已达目标", "Goal reached") : language.text("专注中", "Focusing")
+        case .running: overdue ? language.text("倒计时结束", "Countdown ended") : language.text("专注中", "Focusing")
         case .paused: language.text("已暂停", "Paused")
         case .resting where overdue: language.text("继续休息中", "Still on break")
         case .resting: state.goal > 300 ? language.text("长休息", "Long break") : language.text("短休息", "Short break")

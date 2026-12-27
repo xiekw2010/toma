@@ -58,13 +58,16 @@ private func latest<T>(_ lhs: Versioned<T>?, _ rhs: Versioned<T>?) -> Versioned<
 private struct LibraryRecord: Codable, Equatable, Sendable {
     var name: Versioned<String>?
     var placement: Versioned<SessionPlacement>?
+    var focusMinutes: Versioned<Int>?
 
     func merged(with other: Self) -> Self {
-        Self(name: latest(name, other.name), placement: latest(placement, other.placement))
+        Self(name: latest(name, other.name), placement: latest(placement, other.placement),
+             focusMinutes: latest(focusMinutes, other.focusMinutes))
     }
 
     var value: SessionOrganization {
-        SessionOrganization(name: name?.value, placement: placement?.value ?? .recent)
+        SessionOrganization(name: name?.value, placement: placement?.value ?? .recent,
+                            focusMinutes: focusMinutes?.value)
     }
 }
 
@@ -130,7 +133,7 @@ struct Archive: Codable, Equatable, Sendable {
             remind = Versioned(value: new.remind, revision: remind.revision.next(now))
         }
         if old.organization != new.organization {
-            version = 4
+            version = max(version, 4)
             if libraryRecords == nil { libraryRecords = [:] }
             for (id, item) in new.organization where item != old.organization[id] {
                 var record = libraryRecords?[id] ?? LibraryRecord()
@@ -140,10 +143,17 @@ struct Archive: Codable, Equatable, Sendable {
                 if item.placement != record.value.placement {
                     record.placement = Versioned(value: item.placement, revision: (record.placement?.revision ?? .initial).next(now))
                 }
+                if let minutes = item.focusMinutes, minutes != record.focusMinutes?.value {
+                    // Only explicit edits require v5. Older clients must not
+                    // silently drop the setting when rewriting this archive.
+                    version = max(version, 5)
+                    let revision = (record.focusMinutes?.revision ?? .initial).next(now)
+                    record.focusMinutes = Versioned(value: minutes, revision: revision)
+                }
                 libraryRecords?[id] = record
             }
         }
-        if new.live.parentID != nil { version = 4 }
+        if new.live.parentID != nil { version = max(version, 4) }
         guard old.live != new.live, !old.live.idle || !new.live.idle else { return }
         let revision = max(slot, lastSessionEdit ?? .initial).next(now)
         lastSessionEdit = revision
@@ -204,7 +214,7 @@ struct Archive: Codable, Equatable, Sendable {
     }
 
     mutating func retireSession(_ id: UUID) {
-        version = 4
+        version = max(version, 4)
         if retired == nil { retired = [] }
         retired?.insert(id)
         libraryRecords?[id] = nil
@@ -240,10 +250,17 @@ struct Archive: Codable, Equatable, Sendable {
     }
 
     func validate() throws {
-        guard (1...4).contains(version), (1...180).contains(minutes.value) else { throw StoreError.unreadable }
+        guard (1...5).contains(version), (1...180).contains(minutes.value) else { throw StoreError.unreadable }
         guard version >= 4 || (retired == nil && libraryRecords == nil && active?.value.parentID == nil),
               libraryRecords?.keys.contains(where: { retired?.contains($0) == true }) != true
         else { throw StoreError.unreadable }
+        if let libraryRecords {
+            for record in libraryRecords.values {
+                if let duration = record.focusMinutes, version < 5 || !(1...180).contains(duration.value) {
+                    throw StoreError.unreadable
+                }
+            }
+        }
         for (key, record) in finished {
             guard UUID(uuidString: key)?.uuidString == key,
                   record.value == nil || record.value?.id.uuidString == key,

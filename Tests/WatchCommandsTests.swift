@@ -122,6 +122,53 @@ final class WatchCommandsTests: XCTestCase {
     }
 
     @MainActor
+    func testWatchShortcutUsesEditedDurationWithoutChangingHistoryOrNewSessions() throws {
+        let store = Store(disk: freshDisk())
+        let commands = WatchCommands(store: store)
+        XCTAssertNil(send(.start("阅读"), to: commands, after: 0).error)
+        XCTAssertNil(send(.finish, to: commands, after: 1500).error)
+        let original = try XCTUnwrap(store.model.entries.first)
+
+        store.setFocusMinutes(40, for: original.sessionID)
+        let resumed = send(.continueSession(original.sessionID), to: commands, after: 1800)
+        XCTAssertNil(resumed.error)
+        XCTAssertEqual(resumed.snapshot.goal, 2400)
+        XCTAssertEqual(resumed.snapshot.tomatoes(at: origin.addingTimeInterval(4199)), 0)
+        XCTAssertEqual(resumed.snapshot.tomatoes(at: origin.addingTimeInterval(4200)), 1)
+        XCTAssertNil(send(.finish, to: commands, after: 4200).error)
+        XCTAssertEqual(store.model.entries.last, original)
+
+        let fresh = send(.start("阅读"), to: commands, after: 4500)
+        XCTAssertNil(fresh.error)
+        XCTAssertEqual(fresh.snapshot.goal, 1500)
+    }
+
+    @MainActor
+    func testWatchAppliesPhoneDurationChangeAfterBreakAndKeepsCurrentReminder() throws {
+        let store = Store(disk: freshDisk())
+        let commands = WatchCommands(store: store)
+        XCTAssertNil(send(.start("写作"), to: commands, after: 0).error)
+        var edit = store.model
+        edit.adjust(5)
+        store.replace(edit)
+        store.setFocusMinutes(15, for: edit.live.sessionID)
+
+        let running = commands.snapshot()
+        XCTAssertEqual(running.deadline, origin.addingTimeInterval(1800))
+        XCTAssertEqual(running.tomatoes(at: origin.addingTimeInterval(1499)), 0)
+        XCTAssertEqual(running.tomatoes(at: origin.addingTimeInterval(1500)), 1)
+        XCTAssertNil(send(.takeBreak, to: commands, after: 1800).error)
+        let next = send(.proceed, to: commands, after: 2100)
+        XCTAssertNil(next.error)
+        XCTAssertEqual(next.snapshot.goal, 900)
+        XCTAssertEqual(next.snapshot.tomatoes(at: origin.addingTimeInterval(3000)), 2)
+        XCTAssertNil(send(.finish, to: commands, after: 3000).error)
+        let entry = try XCTUnwrap(store.model.entries.first)
+        XCTAssertEqual(entry.spans.filter { $0.kind == .work }.compactMap(\.goal), [1500, 900])
+        XCTAssertEqual(entry.completed, 2)
+    }
+
+    @MainActor
     func testShortcutPagesStayBoundedAndNeverContainNotes() throws {
         let store = Store(disk: freshDisk())
         let commands = WatchCommands(store: store)

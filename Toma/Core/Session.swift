@@ -103,7 +103,11 @@ nonisolated struct Entry: Identifiable, Equatable, Codable, Sendable {
     var displayedSeconds: Int? = nil
     var seconds: Int { displayedSeconds ?? Int(spans.sum(.work)) }
     var lastGoal: Int? {
-        guard let goal = spans.last(where: { $0.kind == .work })?.goal, (60...10800).contains(goal) else { return nil }
+        guard let last = spans.last(where: { $0.kind == .work }) else { return nil }
+        // Older builds could write different goals before and after a pause.
+        // Match the original unit used by recountedTomatoes().
+        let first = last.round.flatMap { number in spans.first { $0.kind == .work && $0.round == number } }
+        guard let goal = first?.goal ?? last.goal, (60...10800).contains(goal) else { return nil }
         return Int(goal / 60)
     }
     var lastRound: Int { spans.compactMap(\.round).max() ?? 1 }
@@ -246,7 +250,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         case .idle: return tr("准备专注", "Ready to focus")
         case .running:
             return elapsed(date) >= goal
-                ? tr("已达目标 · 继续专注", "Goal reached · Still focusing")
+                ? tr("倒计时结束 · 继续专注", "Countdown ended · Still focusing")
                 : tr("专注中", "Focusing")
         case .paused: return tr("已暂停", "Paused")
         case .resting: return restMinutes == 15 ? tr("长休息", "Long break") : tr("短休息", "Short break")
@@ -259,6 +263,7 @@ nonisolated struct Session: Identifiable, Equatable, Codable, Sendable {
         guard resting || phase == .retry else { return }
         settleWait(at: date)
         if resting { round += 1 }
+        configuredMinutes = target
         roundGoal = Double(target) * 60
         phase = .running
     }

@@ -47,7 +47,7 @@ struct DeadlineReminder: Equatable {
             content.body = language.text("准备好后，点「继续专注」开始下一轮。",
                                          "When you’re ready, tap Resume Focus to start the next round.")
         } else {
-            content.title = language.text("已达专注目标", "Focus goal reached")
+            content.title = language.text("专注倒计时结束", "Focus countdown ended")
             content.body = language.text("专注仍在计时，可以继续专注或休息。",
                                          "The timer is still running. Keep going or take a break.")
         }

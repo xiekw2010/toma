@@ -9,6 +9,12 @@ enum LibraryRoute: Hashable {
 /// detail. Retain the snapshot the user saw instead of acting on a new timer.
 @MainActor
 final class LibraryCommands: ObservableObject {
+    struct DurationEdit: Identifiable {
+        let id: UUID
+        let name: String
+        let minutes: Int
+    }
+
     enum Prompt {
         case switchTo(SessionItem, UUID)
         case archive(SessionItem, UUID)
@@ -55,6 +61,7 @@ final class LibraryCommands: ObservableObject {
     }
 
     @Published var prompt: Prompt?
+    @Published var durationEdit: DurationEdit?
     @Published var failure: String?
     @Published var newName = ""
 
@@ -84,6 +91,17 @@ struct LibraryDialogs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environmentObject(commands)
+            .sheet(item: $commands.durationEdit) { edit in
+                DurationPicker(minutes: edit.minutes, sessionName: edit.name) { minutes in
+                    store.setFocusMinutes(minutes, for: edit.id)
+                }
+                .onChange(of: model.library.contains { $0.id == edit.id }, initial: true) { _, exists in
+                    if !exists { commands.durationEdit = nil }
+                }
+                #if os(iOS)
+                .preferredColorScheme(model.appearance.colorScheme)
+                #endif
+            }
             .alert(commands.prompt?.title ?? "", isPresented: Binding(
                 get: { commands.prompt != nil }, set: { if !$0 { commands.prompt = nil } }
             ), presenting: commands.prompt) { prompt in
@@ -192,7 +210,7 @@ struct SessionPlayButton: View {
                 } label: {
                     if active {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text(verbatim: model.live.timer(context.date))
+                            Text(verbatim: model.displayedSession.timer(context.date))
                                 .font(type.subheadline.monospacedDigit().weight(.medium))
                                 .lineLimit(1)
                                 .transaction { $0.animation = nil }
@@ -226,6 +244,20 @@ struct SessionPlayButton: View {
     }
 }
 
+struct SessionDurationButton: View {
+    let id: UUID
+    let name: String
+    let minutes: Int
+    @EnvironmentObject private var commands: LibraryCommands
+
+    var body: some View {
+        Button(tr("专注时长 · \(minutes) 分钟", "Focus Duration · \(minutes) min"), systemImage: "clock") {
+            commands.durationEdit = .init(id: id, name: name, minutes: minutes)
+        }
+        .accessibilityIdentifier("library-focus-duration")
+    }
+}
+
 struct SessionMenu: View {
     let item: SessionItem
     @Binding var model: Model
@@ -236,6 +268,7 @@ struct SessionMenu: View {
         Button(item.isActive(in: model) ? tr("回到计时器", "Back to Timer") : tr("继续专注", "Resume Focus"), systemImage: "play.fill") {
             commands.play(item, model: $model)
         }
+        SessionDurationButton(id: item.id, name: item.name, minutes: model.focusMinutes(for: item))
         Divider()
         if !item.archived {
             Button(item.pinned ? tr("取消置顶", "Unpin") : tr("置顶", "Pin"), systemImage: item.pinned ? "pin.slash" : "pin") {
