@@ -1,0 +1,31 @@
+Toma/UI/Home.swift
+  s_866c4fb04186f5::t_3199f6818ad949 107,110-112,116,123,127,138,144-288,447,472-474,598-603
+Toma/UI/SessionLibrary.swift
+  s_866c4fb04186f5::t_218793c61dee53 293-431,447,449-450,452,479,494,517-530,601-604,677-686,726-729
+UITests/TomaUITests.swift
+  s_d761485f115dd3::t_c6d57e8cdf8273 2-4,542-597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d6c27e9f3fc141ad689b7fc489bc45ad37651bf2",
+  "prompts": {},
+  "sessions": {
+    "s_866c4fb04186f5": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "16a6ce5d-7c9c-4fd7-a98d-a7669c0064bb",
+        "model": "gemini-helium-high"
+      },
+      "human_author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    },
+    "s_d761485f115dd3": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "a95f4617-b29d-44c4-aba2-fb3be3588dc5",
+        "model": "gemini-4-carbon-high"
+      },
+      "human_author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
