@@ -1,4 +1,7 @@
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 final class TomaUITests: XCTestCase {
     override func setUpWithError() throws {
@@ -536,6 +539,62 @@ final class TomaUITests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor
+    func testPhoneSessionsTodayOpensStatsAndHidesInSearch() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let app = XCUIApplication()
+        app.launchArguments = ["-TomaUITest", UUID().uuidString]
+        app.launch()
+
+        let sessions = app.tabBars.buttons["事项"].firstMatch
+        let today = app.buttons["library-today"].firstMatch
+        press(sessions)
+        press(today)
+        XCTAssertTrue(app.staticTexts["有效专注"].firstMatch.waitForExistence(timeout: 5))
+        press(sessions)
+        XCTAssertTrue(today.wait(for: \.isHittable, toEqual: true, timeout: 5))
+
+        let search = app.searchFields.firstMatch
+        if !search.exists || !search.isHittable { app.swipeDown() }
+        press(search)
+        search.typeText("Read")
+        XCTAssertTrue(today.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPhoneSessionRowUsesEditedDurationAndResumes() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let app = XCUIApplication()
+        // End the fixture during its break to get a saved 25-minute session.
+        app.launchArguments = ["-TomaUITest", UUID().uuidString, "-TomaDeadlineFixture", "rest"]
+        app.launch()
+        press(app.buttons["finishSession"])
+        dismissFeedback(in: app)
+        press(app.tabBars.buttons["事项"].firstMatch)
+
+        let recent = app.buttons["最近"].firstMatch
+        if recent.exists && recent.value as? String == "已折叠" { press(recent) }
+        let play = app.buttons["library-play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.label.contains("Deadline"))
+        XCTAssertEqual(play.value as? String, "25 分钟")
+
+        press(app.buttons["library-row"].firstMatch)
+        press(app.buttons["library-more"].firstMatch)
+        press(app.buttons["library-focus-duration"].firstMatch)
+        press(app.buttons["增加 5 分钟"])
+        let save = app.buttons["focus-duration-save"].firstMatch
+        press(save)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+        press(app.navigationBars.buttons.firstMatch)
+
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(play.value as? String, "30 分钟")
+        press(play)
+        XCTAssertTrue(app.buttons["pauseResume"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Deadline"].firstMatch.exists)
+    }
+
     @MainActor
     func testSessionDurationFromDetailAndRoundMenu() async throws {
         let app = startSession(named: "Research")

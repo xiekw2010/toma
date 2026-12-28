@@ -290,6 +290,145 @@ struct SessionMenu: View {
     }
 }
 
+#if os(iOS)
+private struct PhoneLibraryRow: View {
+    let item: SessionItem
+    @Binding var model: Model
+    let subtitle: String
+    let open: () -> Void
+    @EnvironmentObject private var commands: LibraryCommands
+    @Environment(\.visibleLibraryTimer) private var visibleTimer
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        Group {
+            if let current = item.currentVisit(model.live) {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    content(current.focusTotals(at: tick.date), timer: model.displayedSession.timer(tick.date))
+                }
+                .onScrollVisibilityChange { visible in
+                    if visible { visibleTimer.wrappedValue = current.id }
+                    else if visibleTimer.wrappedValue == current.id { visibleTimer.wrappedValue = nil }
+                }
+                .onDisappear {
+                    if visibleTimer.wrappedValue == current.id { visibleTimer.wrappedValue = nil }
+                }
+                .id(current.id)
+            } else {
+                content(FocusTotals(), timer: nil)
+            }
+        }
+        .padding(.vertical, item.pinned ? 16 : 12)
+        .padding(.horizontal, 16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground),
+                    in: .rect(cornerRadius: item.pinned ? 23 : 0))
+        .padding(.vertical, item.pinned ? 4 : 0)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(item.pinned ? .hidden : .automatic)
+    }
+
+    private func content(_ live: FocusTotals, timer: String?) -> some View {
+        let count = item.completed + live.completed
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        title(count)
+                        Text(verbatim: timer == nil ? subtitle : liveSubtitle(item.seconds + live.seconds))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(size.isAccessibilitySize ? nil : 2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library-row")
+                playButton(timer)
+            }
+            if item.pinned, let latest = item.entries.first,
+               let note = model.feedback[latest.id]?.summaryPreview {
+                Divider()
+                Button(action: open) {
+                    Label {
+                        Text(verbatim: note).lineLimit(size.isAccessibilitySize ? 3 : 1)
+                    } icon: {
+                        Image(systemName: "quote.opening").imageScale(.small)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func title(_ count: Int) -> some View {
+        let name = Text(verbatim: item.name)
+            .font(item.pinned ? .title3.weight(.semibold) : .body.weight(.semibold))
+        let tomatoes = CompletedTomatoes(count: count, limit: 5, size: item.pinned ? 20 : 17)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 7) {
+                name.lineLimit(1)
+                if count > 0 { tomatoes }
+            }.fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                name.lineLimit(2).truncationMode(.middle)
+                if count > 0 { tomatoes }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.name), \(completedPomodoros(count))")
+    }
+
+    private func liveSubtitle(_ seconds: Int) -> String {
+        let state: String
+        switch model.live.phase {
+        case .paused: state = tr("已暂停", "Paused")
+        case .resting: state = tr("休息中", "On break")
+        case .retry: state = tr("待继续", "Ready")
+        default: state = tr("专注中", "Focusing")
+        }
+        let time = duration(seconds)
+        return tr("\(state) · 累计 \(time)", "\(state) · \(time) total")
+    }
+
+    private func playButton(_ timer: String?) -> some View {
+        let minutes = model.focusMinutes(for: item)
+        let value = timer ?? tr("\(minutes) 分钟", "\(minutes) min")
+        let resting = timer != nil && model.live.resting
+        let color: Color = resting ? .tea : .tomatoInk
+        let symbol = resting ? "cup.and.saucer.fill" : (timer != nil ? "timer" : "play.fill")
+        return Button { commands.play(item, model: $model) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).imageScale(.small)
+                Text(verbatim: value).monospacedDigit().lineLimit(1)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(timer != nil ? Color.white : scheme == .dark ? Color.tomato : color)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 36)
+            .background(timer != nil ? color : Color.tomato.opacity(0.12), in: .capsule)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityIdentifier("library-play")
+        .accessibilityLabel(timer != nil ? tr("回到计时器", "Back to Timer") : tr("继续专注 · \(item.name)", "Resume focus on \(item.name)"))
+        .accessibilityValue(value)
+    }
+}
+#endif
+
 private struct LibraryRow: View {
     @Environment(\.tomaType) private var type
     @Environment(\.tomaMotion) private var motion
@@ -305,10 +444,12 @@ private struct LibraryRow: View {
     private var hidePlay: Bool { sidebar && !hovering && !item.isActive(in: model) }
     #endif
 
-    private var subtitle: String {
+    private func subtitle(compact: Bool = false) -> String {
         let day = item.lastUsed
+        let sameYear = Calendar.current.isDate(day, equalTo: .now, toGranularity: .year)
+        let format: Date.FormatStyle = compact && sameYear ? .dateTime.month().day() : .dateTime.year().month().day()
         let when = Calendar.current.isDateInToday(day) ? tr("今天", "Today") :
-            Calendar.current.isDateInYesterday(day) ? tr("昨天", "Yesterday") : day.formatted(.dateTime.year().month().day().locale(AppLanguage.current.locale))
+            Calendar.current.isDateInYesterday(day) ? tr("昨天", "Yesterday") : day.formatted(format.locale(AppLanguage.current.locale))
         let time = duration(item.seconds)
         return tr("\(when) · 累计 \(time)", "\(when) · \(time) total")
     }
@@ -335,7 +476,7 @@ private struct LibraryRow: View {
                             Text(tr("累计 \(time)", "\(time) total"))
                         }
                     } else {
-                        Text(verbatim: subtitle)
+                        Text(verbatim: subtitle())
                     }
                 }
                 .font(type.subheadline.monospacedDigit()).foregroundStyle(type.secondary)
@@ -350,7 +491,7 @@ private struct LibraryRow: View {
         .contentShape(.rect)
     }
 
-    var body: some View {
+    private var regularRow: some View {
         HStack(spacing: 8) {
             if sidebar {
                 text
@@ -373,6 +514,20 @@ private struct LibraryRow: View {
                 #endif
         }
         .padding(.vertical, sidebar ? 1 : 6)
+    }
+
+    var body: some View {
+        Group {
+            #if os(iOS)
+            if UIDevice.current.userInterfaceIdiom == .phone && !sidebar && !showSummary && !item.archived {
+                PhoneLibraryRow(item: item, model: $model, subtitle: subtitle(compact: true)) { open(.item(item.id)) }
+            } else {
+                regularRow
+            }
+            #else
+            regularRow
+            #endif
+        }
         .contentShape(.rect)
         #if os(macOS)
         .onHover { hovering = $0 }
@@ -443,6 +598,10 @@ struct LibraryGroups: View {
                         .contentShape(.rect)
                     }
                     .textCase(nil)
+                    #if os(iOS)
+                    .font(UIDevice.current.userInterfaceIdiom == .phone ? .title3.weight(.semibold) : nil)
+                    .foregroundStyle(UIDevice.current.userInterfaceIdiom == .phone ? Color.primary : .secondary)
+                    #endif
                     .buttonStyle(.plain)
                     .accessibilityValue(expanded.wrappedValue ? tr("已展开", "Expanded") : tr("已折叠", "Collapsed"))
                 }
@@ -515,6 +674,16 @@ struct SessionBrowser: View {
         let source = archived ? library.filter(\.archived) : library
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         List {
+            #if os(iOS)
+            if UIDevice.current.userInterfaceIdiom == .phone && !archived && text.isEmpty {
+                Section {
+                    PhoneToday(model: $model)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
+            #endif
             if !text.isEmpty {
                 let matches = source.filter { self.matches($0, text: text) }.sorted { $0.lastUsed > $1.lastUsed }
                 if matches.isEmpty {
@@ -554,6 +723,10 @@ struct SessionBrowser: View {
         .accessibilityIdentifier("library")
         .animation(motion.standard, value: model.organization)
         .navigationTitle(archived ? tr("已归档", "Archived") : Page.sessions.title)
+        #if os(iOS)
+        .toolbarTitleDisplayMode(!archived && UIDevice.current.userInterfaceIdiom == .phone ? .inlineLarge : .automatic)
+        .listSectionSpacing(!archived && UIDevice.current.userInterfaceIdiom == .phone ? .custom(14) : .default)
+        #endif
         .searchable(text: $query, prompt: Text(tr("搜索名称、目标或总结", "Name, goal or reflection")))
         .searchFocused($searching)
         .onAppear { if focusSearch { searching = true } }

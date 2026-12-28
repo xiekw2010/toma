@@ -1,0 +1,3 @@
+现在可以在事项详情或计时页的「…」中设置每个事项的专注时长。继续事项时，Toma 会记住一个番茄有多长。临时加减 5 分钟只调整本轮提醒。使用 iCloud 同步时，请先将各设备上的 Toma 更新到 1.0.3 或更高版本。
+
+Set a focus duration for each session from the More menu in the session details or timer. Toma remembers that duration when you resume. Adding or subtracting five minutes only changes the current round’s reminder. If you sync with iCloud, update Toma to 1.0.3 or later on all your devices first.

@@ -104,24 +104,27 @@ func completedPomodoros(_ count: Int) -> String {
     tr("\(count) 个完整番茄", count == 1 ? "1 Pomodoro" : "\(count) Pomodoros")
 }
 
-private struct CompletedTomatoes: View {
+struct CompletedTomatoes: View {
     @Environment(\.tomaType) private var type
     let count: Int
+    var limit = 8
+    var size: CGFloat = 20
+    var showOverflow = true
     @Environment(\.tomaMotion) private var motion
 
     var body: some View {
-        let visible = min(8, max(0, count))
+        let visible = min(limit, max(0, count))
         HStack(spacing: 2) {
             ForEach(0..<visible, id: \.self) { _ in
                 Image(decorative: "Tomato")
                     .renderingMode(.original)
                     .resizable()
                     .scaledToFit()
-                    .frame(minWidth: 0, maxWidth: 20, maxHeight: 20)
+                    .frame(minWidth: 0, maxWidth: size, maxHeight: size)
                     .transition(motion.reduced ? .identity : .asymmetric(insertion: .scale(scale: 0.66).combined(with: .opacity),
                                             removal: .identity))
             }
-            if count > visible {
+            if showOverflow && count > visible {
                 Text(verbatim: "+\(count - visible)")
                     .font(type.subheadline.weight(.medium).monospacedDigit())
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -132,11 +135,156 @@ private struct CompletedTomatoes: View {
                     .contentTransition(motion.reduced ? .identity : .numericText())
             }
         }
-        .frame(height: visible > 0 ? max(20, type.minimum + 4) : 0)
+        .frame(height: visible > 0 ? max(size, type.minimum + 4) : 0)
         .animation(motion.accent, value: count)
         .accessibilityHidden(true)
     }
 }
+
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var visibleLibraryTimer: Binding<UUID?> = .constant(nil)
+}
+
+/// The clock updates independently of the mascot. Only animate an idle,
+/// visible card, never a running timer or a background tab.
+private struct TodayTomato: View {
+    let count: Int
+    let idle: Bool
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.tomaMotion) private var motion
+    @State private var play = 0
+    @State private var breathing = false
+    @State private var visible = false
+
+    private var animated: Bool {
+        #if DEBUG
+        if isStaticUITest { return false }
+        #endif
+        return visible && idle && scene == .active && !motion.reduced
+    }
+
+    var body: some View {
+        MoodFace(mood: idle && count > 1 ? .focused : .neutral, play: play)
+            .scaledToFit()
+            .scaleEffect(y: breathing ? 1.025 : 1, anchor: .bottom)
+            .rotationEffect(.degrees(breathing ? -1 : 0), anchor: .bottom)
+            .onScrollVisibilityChange { visible = $0 }
+            .task(id: animated) {
+                guard animated else { breathing = false; return }
+                while !Task.isCancelled {
+                    withAnimation(.easeInOut(duration: 3.6)) { breathing.toggle() }
+                    do { try await Task.sleep(for: .seconds(3.8)) } catch { return }
+                    if !breathing { play += 1 }
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct PhoneToday: View {
+    @Binding var model: Model
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.tomaMotion) private var motion
+    private var dark: Bool { scheme == .dark }
+    private var tint: Color {
+        dark ? Color(red: 1, green: 0.71, blue: 0.62) : Color(red: 0.62, green: 0.25, blue: 0.17)
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: model.live.phase == .running ? 1 : 60)) { tick in
+            let totals = model.todayTotals(at: tick.date)
+            Button { model.tab = .stats } label: {
+                HStack(spacing: 8) {
+                    if !textSize.isAccessibilitySize {
+                        TodayTomato(count: totals.completed, idle: model.live.idle && model.tab == .sessions)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                min(134, max(86, (width - 40) * 0.33))
+                            }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("今日专注", "Focus today"))
+                            .font(.subheadline.weight(.semibold))
+                        elapsed(totals.seconds)
+                        harvest(totals.completed)
+                    }
+                    .foregroundStyle(tint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.bold()).foregroundStyle(tint.opacity(0.78))
+                }
+                .multilineTextAlignment(.leading)
+                .padding(.leading, textSize.isAccessibilitySize ? 18 : 4)
+                .padding(.trailing, 16)
+                .padding(.vertical, 6)
+                .frame(minHeight: 128)
+                .background {
+                    let colors = dark
+                        ? [Color(red: 0.38, green: 0.17, blue: 0.13), Color(red: 0.17, green: 0.12, blue: 0.14)]
+                        : [Color(red: 1, green: 0.87, blue: 0.8), Color(red: 1, green: 0.97, blue: 0.96)]
+                    LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                    Canvas { context, size in
+                        let scale = CGAffineTransform(scaleX: size.width / 400, y: size.height / 138)
+                        var lines = Path()
+                        for offset: CGFloat in [0, 12] {
+                            lines.move(to: CGPoint(x: -6, y: 78 - offset))
+                            lines.addQuadCurve(to: CGPoint(x: 132 - offset, y: -6),
+                                               control: CGPoint(x: 30, y: 38 - offset))
+                            lines.move(to: CGPoint(x: 308 - offset, y: 140))
+                            lines.addCurve(to: CGPoint(x: 404, y: 90 - offset),
+                                           control1: CGPoint(x: 358, y: 128),
+                                           control2: CGPoint(x: 340, y: 102 - offset))
+                        }
+                        context.stroke(lines.applying(scale), with: .color(.white.opacity(dark ? 0.08 : 0.48)), lineWidth: 0.8)
+                    }
+                }
+                .clipShape(.rect(cornerRadius: 26))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("library-today")
+            .accessibilityLabel(tr("今日专注，查看统计", "Focus today, view stats"))
+            .accessibilityValue("\(duration(totals.seconds)), \(completedPomodoros(totals.completed))")
+        }
+        .scrollTransition(.interactive, axis: .vertical) { [reduced = motion.reduced] view, phase in
+            view.scaleEffect(!reduced && phase == .topLeading ? 0.94 : 1, anchor: .bottom)
+                .opacity(!reduced && phase == .topLeading ? 0.2 : 1)
+        }
+    }
+
+    private func elapsed(_ seconds: Int) -> some View {
+        let text = duration(seconds)
+        var styled = AttributedString(text)
+        styled.font = .headline
+        for range in text.ranges(of: #/[0-9]+/#) {
+            if let digits = Range(range, in: styled) {
+                styled[digits].font = .system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit()
+            }
+        }
+        return Text(styled).foregroundStyle(Color.primary)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.72)
+    }
+
+    @ViewBuilder private func harvest(_ count: Int) -> some View {
+        if count == 0 {
+            Text(tr("从第一颗番茄开始", "Start your first Pomodoro")).font(.subheadline)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    CompletedTomatoes(count: count, limit: 5, showOverflow: false)
+                    Text(tr("\(count) 个番茄", count == 1 ? "1 Pomodoro" : "\(count) Pomodoros"))
+                }.fixedSize()
+                Label {
+                    Text(tr("\(count) 个番茄", count == 1 ? "1 Pomodoro" : "\(count) Pomodoros"))
+                } icon: { CompletedTomatoes(count: 1) }
+            }
+            .font(.subheadline.weight(.medium))
+        }
+    }
+}
+#endif
 
 private struct Today: View {
     @Environment(\.tomaType) private var type
@@ -296,6 +444,7 @@ private struct HomeContent: View {
     @State private var bannerID = UUID()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var visibleTimerID: UUID?
     #else
     @EnvironmentObject private var store: Store
     #endif
@@ -320,6 +469,9 @@ private struct HomeContent: View {
                 }
             } else {
                 SessionBrowser(model: $model)
+                    #if os(iOS)
+                    .environment(\.visibleLibraryTimer, $visibleTimerID)
+                    #endif
             }
         case .timeline: History(model: $model)
         case .stats: Statistics(entries: model.entries, live: model.live)
@@ -443,7 +595,12 @@ private struct HomeContent: View {
         }
     }
 
-    private var showTimer: Bool { model.tab != .focus && !model.live.idle }
+    private var showTimer: Bool {
+        #if os(iOS)
+        if model.tab == .sessions, visibleTimerID == model.live.id { return false }
+        #endif
+        return model.tab != .focus && !model.live.idle
+    }
     @ViewBuilder private var phoneTabs: some View {
         #if os(iOS)
         if #available(iOS 26.1, *) {
