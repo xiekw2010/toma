@@ -1,0 +1,16 @@
+LICENSE
+  h_a6ee745a7e76e8 1-21
+README.md
+  h_a6ee745a7e76e8 118-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a0488215696ca8e7ce491d3094e83652fc08377a",
+  "prompts": {},
+  "humans": {
+    "h_a6ee745a7e76e8": {
+      "author": "kaiwei.xkw <kaiwei.xkw@ant-intl.com>"
+    }
+  }
+}
