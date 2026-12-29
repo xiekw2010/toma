@@ -115,3 +115,7 @@ xcodebuild -project Toma.xcodeproj -scheme Toma -configuration Debug \
 ```
 
 发布前需另行验证真实设备间接力、后台通知、CloudKit 生产环境架构和发行签名。
+
+## 许可证
+
+Toma 采用 [MIT 许可证](LICENSE)。
